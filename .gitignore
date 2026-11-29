@@ -1,0 +1,11 @@
+# Private design docs and plans: never commit
+docs/
+
+.env
+.env.*
+!.env.example
+node_modules/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+.malta/
