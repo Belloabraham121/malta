@@ -24,6 +24,10 @@ contract TwapHarness {
     function size() external view returns (uint256) {
         return state.size();
     }
+
+    function prewarm() external {
+        state.prewarm();
+    }
 }
 
 /// @notice Plan 1A.1. Design: docs/design/contracts.md (MaltaHook storage).
@@ -109,6 +113,49 @@ contract TwapTest is Test {
         h.meanTick(1000, 630);
         vm.expectRevert(abi.encodeWithSelector(Twap.TwapWindowTooLong.selector, uint32(370), uint32(369)));
         h.meanTick(1000, 631);
+    }
+
+    function test_prewarmBeforeInitializeReverts() public {
+        vm.expectRevert(Twap.TwapNotInitialized.selector);
+        h.prewarm();
+    }
+
+    function test_prewarmMakesLaterWritesCheap() public {
+        TwapHarness cold = new TwapHarness();
+        cold.initialize(0, 0);
+        h.initialize(0, 0);
+        h.prewarm();
+        uint256 g = gasleft();
+        cold.write(10, 1);
+        uint256 coldGas = g - gasleft();
+        g = gasleft();
+        h.write(10, 1);
+        uint256 warmGas = g - gasleft();
+        assertLt(warmGas + 15_000, coldGas, "prewarm should save a zero-to-nonzero write");
+    }
+
+    /// @dev Prewarm placeholders must never change a result, including after the ring wraps.
+    function testFuzz_prewarmChangesNothing(uint256 seed, uint8 stepsRaw, uint32 windowRaw) public {
+        TwapHarness cold = new TwapHarness();
+        uint256 steps = bound(stepsRaw, 1, 90);
+        uint32 t = 1000;
+        h.initialize(t, 0);
+        h.prewarm();
+        cold.initialize(t, 0);
+        for (uint256 i = 0; i < steps; ++i) {
+            seed = uint256(keccak256(abi.encode(seed, i)));
+            t += uint32(bound(seed, 1, 600));
+            int24 tick = int24(int256(bound(seed >> 32, 0, 200_000)) - 100_000);
+            h.write(t, tick);
+            cold.write(t, tick);
+        }
+        assertEq(h.size(), cold.size());
+        // Both buffers must agree on whether the window is available, and on the result when it is.
+        uint32 window = uint32(bound(windowRaw, 1, 600));
+        (bool okWarm, bytes memory warm) = address(h).staticcall(abi.encodeCall(h.meanTick, (t + 1, window)));
+        (bool okCold, bytes memory coldRes) = address(cold).staticcall(abi.encodeCall(cold.meanTick, (t + 1, window)));
+        assertEq(okWarm, okCold, "prewarm changed whether the window is available");
+        assertEq(warm, coldRes, "prewarm changed the result");
     }
 
     /// @dev Random history of up to 40 writes, compared against a brute-force integral.

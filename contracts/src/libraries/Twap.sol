@@ -36,6 +36,17 @@ library Twap {
         self.lastTick = tick;
     }
 
+    /// @notice Pre-pays the first-write cost of every empty ring slot (zero to non-zero storage).
+    /// @dev Writes a placeholder with time = 1 into slots the buffer has not used yet. Slots past
+    ///      `count` are never read, so placeholders cannot change any result. Call after `initialize`.
+    function prewarm(State storage self) internal {
+        uint256 count = self.count;
+        if (count == 0) revert TwapNotInitialized();
+        for (uint256 i = count; i < CARDINALITY; ++i) {
+            if (self.obs[i].time == 0) self.obs[i] = Observation({time: 1, tickCumulative: 0});
+        }
+    }
+
     /// @notice Records that `tick` is the current tick from `time` on.
     /// @dev Never reverts once initialized, so it is safe on the swap path.
     /// @return written True when a new observation slot was written.

@@ -11,7 +11,17 @@ contract HeatmapHarness {
         external
         returns (Heatmap.SplitResult memory)
     {
-        return Heatmap.split(buckets, tickBefore, tickAfter, width, feeInToken0, fee, growth);
+        return Heatmap.split(
+            buckets,
+            Heatmap.SwapInput({
+                tickBefore: tickBefore,
+                tickAfter: tickAfter,
+                width: width,
+                feeInToken0: feeInToken0,
+                fee: fee,
+                growthX128: growth
+            })
+        );
     }
 
     function bucket(int24 b) external view returns (Heatmap.Bucket memory) {
@@ -20,6 +30,10 @@ contract HeatmapHarness {
 
     function bucketOf(int24 tick, int24 width) external pure returns (int24) {
         return Heatmap.bucketOf(tick, width);
+    }
+
+    function prewarm(int24 center, uint256 radius) external {
+        Heatmap.prewarm(buckets, center, radius);
     }
 }
 
@@ -135,6 +149,57 @@ contract HeatmapTest is Test {
         g = gasleft();
         h.split(2000, 2399, 100, true, 1000, 1 << 128); // 4 fresh buckets
         emit log_named_uint("4 fresh buckets", g - gasleft());
+    }
+
+    function test_prewarmSetsOnesInRadiusOnly() public {
+        h.prewarm(-3, 2);
+        for (int24 b = -5; b <= -1; ++b) {
+            Heatmap.Bucket memory k = h.bucket(b);
+            assertEq(k.feeAmount0, 1);
+            assertEq(k.feeAmount1, 1);
+            assertEq(k.growth0X128, 1);
+            assertEq(k.growth1X128, 1);
+        }
+        assertEq(h.bucket(-6).feeAmount0, 0);
+        assertEq(h.bucket(0).growth1X128, 0);
+    }
+
+    function test_prewarmKeepsExistingTotals() public {
+        h.split(5, 5, 10, true, 1000, 7);
+        h.prewarm(0, 1);
+        assertEq(h.bucket(0).feeAmount0, 1000);
+        assertEq(h.bucket(0).growth0X128, 7);
+        assertEq(h.bucket(0).growth1X128, 1); // was zero, now warmed
+    }
+
+    function test_prewarmMakesFirstSplitCheap() public {
+        HeatmapHarness cold = new HeatmapHarness();
+        h.prewarm(0, 0);
+        uint256 g = gasleft();
+        cold.split(5, 5, 100, true, 1000, 1 << 128);
+        uint256 coldGas = g - gasleft();
+        g = gasleft();
+        h.split(5, 5, 100, true, 1000, 1 << 128);
+        uint256 warmGas = g - gasleft();
+        emit log_named_uint("cold first split", coldGas);
+        emit log_named_uint("warm first split", warmGas);
+        assertLt(warmGas + 30_000, coldGas, "prewarm should save two zero-to-nonzero writes");
+    }
+
+    /// @dev Prewarm offsets totals by 1, which differences cancel.
+    function testFuzz_prewarmChangesNoDelta(int24 tick, uint128 fee, uint256 growth) public {
+        tick = int24(bound(tick, -1000, 1000));
+        growth = bound(growth, 0, type(uint256).max >> 1);
+        HeatmapHarness cold = new HeatmapHarness();
+        h.prewarm(Heatmap.bucketOf(tick, 10), 3);
+
+        int24 b = Heatmap.bucketOf(tick, 10);
+        Heatmap.Bucket memory warmStart = h.bucket(b);
+        h.split(tick, tick, 10, true, fee, growth);
+        cold.split(tick, tick, 10, true, fee, growth);
+        Heatmap.Bucket memory warmEnd = h.bucket(b);
+        assertEq(Heatmap.delta128(warmEnd.feeAmount0, warmStart.feeAmount0), cold.bucket(b).feeAmount0);
+        assertEq(Heatmap.delta256(warmEnd.growth0X128, warmStart.growth0X128), cold.bucket(b).growth0X128);
     }
 
     function test_totalsWrapInsteadOfReverting() public {
