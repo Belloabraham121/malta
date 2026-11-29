@@ -1,0 +1,47 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.26"
+evm_version = "cancun"
+via_ir = false
+optimizer = true
+optimizer_runs = 800
+bytecode_hash = "none"
+ffi = false
+fs_permissions = [{ access = "read", path = "./out" }]
+
+[profile.default.fuzz]
+runs = 256
+
+[profile.default.invariant]
+runs = 64
+depth = 64
+fail_on_revert = false
+
+# Used by scripts/check.sh --ci and every security gate
+[profile.ci.fuzz]
+runs = 10_000
+
+[profile.ci.invariant]
+runs = 256
+depth = 1_000
+fail_on_revert = false
+
+[fmt]
+line_length = 120
+tab_width = 4
+bracket_spacing = false
+int_types = "long"
+quote_style = "double"
+number_underscore = "thousands"
+sort_imports = true
+
+[rpc_endpoints]
+mainnet = "${MAINNET_RPC}"
+
+[lint]
+# Setup.t.sol imports every dependency on purpose to prove the paths resolve.
+ignore = ["test/Setup.t.sol"]

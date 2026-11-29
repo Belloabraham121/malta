@@ -1,0 +1,14 @@
+{
+  "name": "malta",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Malta: rule-bound, fee-proof active liquidity management on Uniswap v4",
+  "scripts": {
+    "check": "bash scripts/check.sh",
+    "check:ci": "bash scripts/check.sh --ci",
+    "lint:sol": "solhint 'contracts/src/**/*.sol' && solhint --config .solhint.test.json 'contracts/test/**/*.sol' 'contracts/script/**/*.sol'"
+  },
+  "devDependencies": {
+    "solhint": "6.2.5"
+  }
+}

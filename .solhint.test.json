@@ -1,0 +1,38 @@
+{
+  "extends": "solhint:recommended",
+  "rules": {
+    "compiler-version": [
+      "error",
+      "0.8.26"
+    ],
+    "avoid-tx-origin": "error",
+    "avoid-low-level-calls": "warn",
+    "reentrancy": "error",
+    "check-send-result": "error",
+    "not-rely-on-time": "off",
+    "no-inline-assembly": "warn",
+    "reason-string": "off",
+    "func-visibility": [
+      "error",
+      {
+        "ignoreConstructors": true
+      }
+    ],
+    "no-empty-blocks": "off",
+    "no-unused-import": "error",
+    "no-unused-vars": "error",
+    "gas-custom-errors": "off",
+    "import-path-check": "off",
+    "use-natspec": "off",
+    "func-name-mixedcase": "off",
+    "var-name-mixedcase": "off",
+    "max-line-length": [
+      "error",
+      120
+    ],
+    "one-contract-per-file": "off",
+    "gas-small-strings": "off",
+    "no-console": "off",
+    "max-states-count": "off"
+  }
+}
