@@ -105,14 +105,53 @@ contract TwapTest is Test {
     function test_ringWrapsAndForgetsOldest() public {
         h.initialize(0, 0);
         for (uint32 i = 1; i <= 100; ++i) {
-            h.write(i * 10, int24(int32(i)));
+            h.write(i * 60, int24(int32(i)));
         }
         assertEq(h.size(), 64);
-        // Newest slot is t=1000; oldest kept is t=370 (100 - 64 + 1 = 37th write).
-        // Window back to 370 works, 369 does not.
-        h.meanTick(1000, 630);
-        vm.expectRevert(abi.encodeWithSelector(Twap.TwapWindowTooLong.selector, uint32(370), uint32(369)));
-        h.meanTick(1000, 631);
+        // Newest checkpoint is t=6000; oldest kept is the 37th write, t=2220.
+        h.meanTick(6000, 3780);
+        vm.expectRevert(abi.encodeWithSelector(Twap.TwapWindowTooLong.selector, uint32(2220), uint32(2219)));
+        h.meanTick(6000, 3781);
+    }
+
+    function test_checkpointAtMostOncePerInterval() public {
+        h.initialize(0, 0);
+        assertFalse(h.write(30, 5), "30 s after the last checkpoint: no new slot");
+        assertTrue(h.write(60, 5));
+        assertFalse(h.write(119, 5));
+        assertTrue(h.write(120, 5));
+        assertEq(h.size(), 3);
+    }
+
+    /// @dev Regression from the mainnet fork: a swap in every 12 s block used to fill the ring in
+    ///      12.8 minutes, so a 30-minute TWAP reverted. Now 64 slots cover >= 64 minutes.
+    function test_everyBlockSwapsStillGiveThirtyMinuteTwap() public {
+        h.initialize(0, 100);
+        for (uint32 t = 12; t <= 2 hours; t += 12) {
+            h.write(t, 100);
+        }
+        assertEq(h.meanTick(2 hours, 30 minutes), 100);
+        assertEq(h.meanTick(2 hours, 60 minutes), 100);
+    }
+
+    /// @dev Writes closer than the interval are still counted exactly in the running total, so a
+    ///      window that starts on a checkpoint (here: the start) is exact.
+    function testFuzz_subIntervalWritesExactFromStart(uint256 seed, uint8 stepsRaw) public {
+        uint256 steps = bound(stepsRaw, 1, 60);
+        uint32 t = 1000;
+        h.initialize(t, 0);
+        refTimes.push(t);
+        refTicks.push(0);
+        for (uint256 i = 0; i < steps; ++i) {
+            seed = uint256(keccak256(abi.encode(seed, i)));
+            t += uint32(bound(seed, 1, 59));
+            int24 tick = int24(int256(bound(seed >> 32, 0, 200_000)) - 100_000);
+            h.write(t, tick);
+            refTimes.push(t);
+            refTicks.push(tick);
+        }
+        uint32 now_ = t + 1;
+        assertEq(h.meanTick(now_, now_ - 1000), _referenceMean(now_, now_ - 1000));
     }
 
     function test_prewarmBeforeInitializeReverts() public {
@@ -126,10 +165,10 @@ contract TwapTest is Test {
         h.initialize(0, 0);
         h.prewarm();
         uint256 g = gasleft();
-        cold.write(10, 1);
+        cold.write(100, 1);
         uint256 coldGas = g - gasleft();
         g = gasleft();
-        h.write(10, 1);
+        h.write(100, 1);
         uint256 warmGas = g - gasleft();
         assertLt(warmGas + 15_000, coldGas, "prewarm should save a zero-to-nonzero write");
     }
@@ -158,7 +197,8 @@ contract TwapTest is Test {
         assertEq(warm, coldRes, "prewarm changed the result");
     }
 
-    /// @dev Random history of up to 40 writes, compared against a brute-force integral.
+    /// @dev Random history of up to 40 writes, each at least one interval apart (so every write is a
+    ///      checkpoint), compared against a brute-force integral for any window.
     function testFuzz_meanMatchesReference(uint256 seed, uint8 stepsRaw, uint32 windowRaw) public {
         uint256 steps = bound(stepsRaw, 1, 40);
         uint32 t = 1000;
@@ -169,7 +209,7 @@ contract TwapTest is Test {
 
         for (uint256 i = 0; i < steps; ++i) {
             seed = uint256(keccak256(abi.encode(seed, i)));
-            t += uint32(bound(seed, 1, 3600));
+            t += uint32(bound(seed, 60, 3600));
             tick = int24(int256(bound(seed >> 32, 0, 1_774_544)) - 887_272);
             h.write(t, tick);
             refTimes.push(t);

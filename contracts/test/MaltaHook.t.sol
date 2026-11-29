@@ -257,6 +257,9 @@ contract MaltaHookTest is MaltaHookFixture {
         assertEq(hook.twapSize(hookedId), 1, "same block as initialize: no new slot");
         vm.warp(block.timestamp + 12);
         _swap(hooked, true, -1e15);
+        assertEq(hook.twapSize(hookedId), 1, "12 s later: under the 60 s checkpoint interval");
+        vm.warp(block.timestamp + 60);
+        _swap(hooked, true, -1e15);
         _swap(hooked, true, -1e15);
         assertEq(hook.twapSize(hookedId), 2);
     }

@@ -2,23 +2,30 @@
 pragma solidity 0.8.26;
 
 /// @title Twap
-/// @notice Time-weighted average tick from a 64-slot ring buffer of tick accumulators.
+/// @notice Time-weighted average tick from a running accumulator plus a 64-slot ring of checkpoints.
 /// @dev Design: docs/design/contracts.md (MaltaHook storage), shadow-score.md ("TWAP only").
-///      One observation is written per new timestamp, so many swaps in one block add one write at most.
-///      Accumulators use wrapping arithmetic like Uniswap v3: differences stay correct while the true
-///      difference fits in int56.
+///      The accumulator is exact: it is updated on every write. A ring checkpoint is saved at most
+///      once per MIN_INTERVAL, so 64 slots cover at least 64 minutes even when every block has a
+///      swap (found on the mainnet fork: one slot per 12 s block covered only 12.8 minutes).
+///      Reads at the window start interpolate between checkpoints, so the start point can be off by
+///      at most one interval of tick movement; the end point is always exact.
+///      Accumulators wrap like Uniswap v3: differences stay correct while the true difference fits int56.
 library Twap {
     uint256 internal constant CARDINALITY = 64;
+    uint32 internal constant MIN_INTERVAL = 60;
 
     struct Observation {
         uint32 time;
         int56 tickCumulative;
     }
 
+    /// @dev Header fits one slot: 8 + 8 + 24 + 32 + 56 bits.
     struct State {
-        uint8 index; // slot of the newest observation
-        uint8 count; // number of written slots, at most CARDINALITY
-        int24 lastTick; // tick in force since the newest observation
+        uint8 index; // slot of the newest checkpoint
+        uint8 count; // number of written checkpoints, at most CARDINALITY
+        int24 lastTick; // tick in force since lastTime
+        uint32 lastTime; // time of the latest write
+        int56 cumulative; // exact accumulator at lastTime
         Observation[64] obs;
     }
 
@@ -34,6 +41,8 @@ library Twap {
         self.index = 0;
         self.count = 1;
         self.lastTick = tick;
+        self.lastTime = time;
+        self.cumulative = 0;
     }
 
     /// @notice Pre-pays the first-write cost of every empty ring slot (zero to non-zero storage).
@@ -49,36 +58,40 @@ library Twap {
 
     /// @notice Records that `tick` is the current tick from `time` on.
     /// @dev Never reverts once initialized, so it is safe on the swap path.
-    /// @return written True when a new observation slot was written.
-    function write(State storage self, uint32 time, int24 tick) internal returns (bool written) {
-        uint8 count = self.count;
-        if (count == 0) revert TwapNotInitialized();
-        uint8 index = self.index;
-        Observation memory last = self.obs[index];
+    /// @return checkpointed True when a new ring checkpoint was saved.
+    function write(State storage self, uint32 time, int24 tick) internal returns (bool checkpointed) {
+        if (self.count == 0) revert TwapNotInitialized();
+        uint32 lastTime = self.lastTime;
 
         // Same timestamp (same block) or a clock that went backwards: only the in-force tick changes.
-        if (time <= last.time) {
+        if (time <= lastTime) {
             self.lastTick = tick;
             return false;
         }
 
         int56 cumulative;
         unchecked {
-            cumulative = last.tickCumulative + int56(self.lastTick) * int56(uint56(time - last.time));
+            cumulative = self.cumulative + int56(self.lastTick) * int56(uint56(time - lastTime));
         }
+        self.cumulative = cumulative;
+        self.lastTime = time;
+        self.lastTick = tick;
+
+        uint8 index = self.index;
+        if (time - self.obs[index].time < MIN_INTERVAL) return false;
+
         // Result is < CARDINALITY (64), so it fits uint8.
         // forge-lint: disable-next-line(unsafe-typecast)
         uint8 next = uint8((uint256(index) + 1) % CARDINALITY);
         self.obs[next] = Observation({time: time, tickCumulative: cumulative});
         self.index = next;
-        if (count < CARDINALITY) self.count = count + 1;
-        self.lastTick = tick;
+        if (self.count < CARDINALITY) ++self.count;
         return true;
     }
 
     /// @notice Mean tick over [now - window, now], rounded toward negative infinity.
-    /// @dev Reverts when the buffer does not reach back far enough. Callers that act on money
-    ///      must treat that as "no price yet" and refuse to act.
+    /// @dev Reverts when the ring does not reach back far enough. Callers that act on money must treat
+    ///      that as "no price yet" and refuse to act.
     function meanTick(State storage self, uint32 now_, uint32 window) internal view returns (int24) {
         if (window == 0) revert TwapWindowZero();
         if (self.count == 0) revert TwapNotInitialized();
@@ -98,49 +111,54 @@ library Twap {
         return int24(mean);
     }
 
-    /// @notice Number of observations currently stored.
+    /// @notice Number of ring checkpoints currently stored.
     function size(State storage self) internal view returns (uint256) {
         return self.count;
     }
 
     function _oldest(State storage self) private view returns (Observation memory) {
-        uint8 count = self.count;
-        if (count < CARDINALITY) return self.obs[0];
+        if (self.count < CARDINALITY) return self.obs[0];
         return self.obs[(uint256(self.index) + 1) % CARDINALITY];
     }
 
-    /// @dev Slot of the k-th observation in time order (k = 0 is the oldest).
+    /// @dev Slot of the k-th checkpoint in time order (k = 0 is the oldest).
     function _slot(State storage self, uint256 k) private view returns (uint256) {
-        uint256 count = self.count;
-        uint256 oldestSlot = count < CARDINALITY ? 0 : (uint256(self.index) + 1) % CARDINALITY;
+        uint256 oldestSlot = self.count < CARDINALITY ? 0 : (uint256(self.index) + 1) % CARDINALITY;
         return (oldestSlot + k) % CARDINALITY;
     }
 
     function _cumulativeAt(State storage self, uint32 target) private view returns (int56) {
-        Observation memory newest = self.obs[self.index];
-        if (target >= newest.time) {
+        uint32 lastTime = self.lastTime;
+        if (target >= lastTime) {
             unchecked {
-                return newest.tickCumulative + int56(self.lastTick) * int56(uint56(target - newest.time));
+                return self.cumulative + int56(self.lastTick) * int56(uint56(target - lastTime));
             }
         }
 
         Observation memory oldest = _oldest(self);
         if (target < oldest.time) revert TwapWindowTooLong(oldest.time, target);
 
-        // Binary search for the last observation at or before target. It exists and is not the newest.
+        // The latest write acts as a virtual checkpoint after the newest ring entry.
+        Observation memory newest = self.obs[self.index];
+        if (target >= newest.time) {
+            return _interpolate(newest, Observation({time: lastTime, tickCumulative: self.cumulative}), target);
+        }
+
+        // Binary search for the last checkpoint at or before target. It exists and is not the newest.
         uint256 lo = 0;
-        uint256 hi = uint256(self.count) - 1; // newest; its time is > target
+        uint256 hi = uint256(self.count) - 1;
         while (hi - lo > 1) {
             uint256 mid = (lo + hi) / 2;
             if (self.obs[_slot(self, mid)].time <= target) lo = mid;
             else hi = mid;
         }
-        Observation memory a = self.obs[_slot(self, lo)];
-        Observation memory b = self.obs[_slot(self, hi)];
-        if (target == a.time) return a.tickCumulative;
+        return _interpolate(self.obs[_slot(self, lo)], self.obs[_slot(self, hi)], target);
+    }
 
-        // The tick is constant between two observations. Multiply before dividing in int256
-        // (|diff| < 2^56 and elapsed < 2^32, so no overflow); the result is exact.
+    /// @dev Linear interpolation of the accumulator between two checkpoints with a.time <= target.
+    ///      Multiply before dividing in int256 (|diff| < 2^56, elapsed < 2^32: no overflow).
+    function _interpolate(Observation memory a, Observation memory b, uint32 target) private pure returns (int56) {
+        if (target == a.time || b.time == a.time) return a.tickCumulative;
         int56 diff;
         unchecked {
             diff = b.tickCumulative - a.tickCumulative;
