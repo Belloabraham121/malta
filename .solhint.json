@@ -26,6 +26,9 @@
     "use-natspec": "off",
     "func-name-mixedcase": "off",
     "var-name-mixedcase": "off",
+    "gas-strict-inequalities": "off",
+    "immutable-vars-naming": "off",
+    "gas-struct-packing": "off",
     "max-line-length": [
       "error",
       120
