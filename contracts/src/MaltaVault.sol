@@ -54,7 +54,8 @@ contract MaltaVault is ERC20, ReentrancyGuardTransient, IUnlockCallback {
     enum Action {
         Deposit,
         Withdraw,
-        Move
+        Move,
+        Collect
     }
 
     struct Position {
@@ -292,6 +293,43 @@ contract MaltaVault is ERC20, ReentrancyGuardTransient, IUnlockCallback {
         emit AgentSet(agent_);
     }
 
+    // =====================================================================
+    // Registry (epochs, docs/design/contracts.md "Fee-proof pay")
+    // =====================================================================
+
+    /// @notice Ends the epoch's measurement: collects fees, prices NAV and hold at the TWAP, and if
+    ///         NAV >= hold mints the manager a performance fee worth perfFeeBps of the fees earned.
+    /// @dev Fee is paid in new shares (no tokens move). Call startEpoch() after any slash transfer.
+    function closeEpoch(uint16 perfFeeBps, address feeTo)
+        external
+        nonReentrant
+        returns (uint256 nav, uint256 holdValue, uint256 feeShares)
+    {
+        if (registry == address(0) || msg.sender != registry) revert NotRetirer();
+        if (position.liquidity > 0) _unlock(abi.encode(Action.Collect));
+        (nav, holdValue) = navAndHold();
+        uint256 supply = totalSupply();
+        if (nav >= holdValue && supply > 0 && perfFeeBps > 0) {
+            uint160 twap = hook.twapSqrtPriceX96(pools[position.pool].toId());
+            uint256 feeValue =
+                GhostMath.valueInToken1(feesCollected.amount0, feesCollected.amount1, twap) * perfFeeBps / BPS;
+            if (feeValue > 0 && feeValue < nav) {
+                feeShares = FullMath.mulDiv(supply, feeValue, nav - feeValue);
+                _mint(feeTo, feeShares);
+            }
+        }
+    }
+
+    /// @notice Starts a new epoch: the hold baseline becomes what the vault holds now.
+    function startEpoch() external nonReentrant {
+        if (registry == address(0) || msg.sender != registry) revert NotRetirer();
+        Position memory p = position;
+        PoolKey memory k = pools[p.pool];
+        (hold.amount0, hold.amount1) = _holdings(p, k, hook.twapSqrtPriceX96(k.toId()));
+        feesCollected = Amounts(0, 0);
+        epochStart = _now();
+    }
+
     /// @notice Retires the vault: withdraw only from now on. Manager or registry.
     function retire() external nonReentrant {
         if (msg.sender != manager && (registry == address(0) || msg.sender != registry)) revert NotRetirer();
@@ -397,6 +435,10 @@ contract MaltaVault is ERC20, ReentrancyGuardTransient, IUnlockCallback {
         if (action == Action.Withdraw) {
             (, address to, uint256 shares, uint256 supply) = abi.decode(data, (Action, address, uint256, uint256));
             return _onWithdraw(to, shares, supply);
+        }
+        if (action == Action.Collect) {
+            _collectFees(position, pools[position.pool]);
+            return "";
         }
         (, RuleBox.Move memory move) = abi.decode(data, (Action, RuleBox.Move));
         _onMove(move);
