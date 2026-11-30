@@ -2,7 +2,7 @@ import type { ChatOptions } from "./openrouter.js";
 import { fastBrain } from "./fast.js";
 import { llmBrain } from "./llm.js";
 import { buildMove } from "./moves.js";
-import { AnswerTape, stateHash } from "./record.js";
+import type { AnswerTape } from "./record.js";
 import { rulesBrain, updateMemory } from "./rules.js";
 import type { Strategy } from "./strategy.js";
 import type { BrainAnswer, BrainContext, Memory, Proposal } from "./types.js";
@@ -34,9 +34,8 @@ export async function decide(ctx: BrainContext, mem: Memory, st: Strategy, deps:
   const hold = (reason: string): Proposal => ({ brain: "rules", choice: "hold", move: buildMove("hold", ctx)!, confidence: 1, reason });
   if (st.brain === "rules") return { proposal: hold("no rule matched"), trail, memory };
 
-  const hash = stateHash(ctx.state);
   const taped = async (brain: "fast" | "llm", run: () => Promise<BrainAnswer>) => {
-    const key = deps.tape?.key(ctx.state.block, hash, brain);
+    const key = deps.tape?.next(brain);
     const cached = key ? deps.tape?.get(key) : undefined;
     if (cached) return { ...cached, note: `${cached.note} (replayed)` };
     const a = await run();
