@@ -41,6 +41,8 @@ export interface MaltaOptions {
   startBlock?: bigint;
   /** Receipt/block polling in ms (default 50 on a local fork, 4000 otherwise). */
   pollingInterval?: number;
+  /** Optional private RPC (e.g. Flashbots Protect) used only to send transactions. */
+  sendRpcUrl?: string;
 }
 
 /** Typed access to every Malta contract (docs/design/build-plan.md, phase 6). */
@@ -59,7 +61,7 @@ export class Malta {
       Chain
     >;
     this.wallet = opts.account
-      ? (createWalletClient({ chain, transport: http(opts.rpcUrl), account: opts.account }) as WalletClient<
+      ? (createWalletClient({ chain, transport: http(opts.sendRpcUrl ?? opts.rpcUrl), account: opts.account }) as WalletClient<
           Transport,
           Chain,
           Account
