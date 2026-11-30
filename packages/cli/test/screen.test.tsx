@@ -71,13 +71,14 @@ const props = (over: Partial<ScreenProps> = {}): ScreenProps => ({
 });
 
 describe("setup screen", () => {
-  it("shows only the setup settings and a Start button", () => {
+  it("the full dashboard is there from the start, setup settings on the right", () => {
     const f = render(<Screen {...props({ controls: setupControls(), snap: { state: null, heat: null, wallet: null }, records: [] })} />).lastFrame()!;
-    expect(f).toContain("Set up your vault, then press Start.");
-    for (const c of ["Rules", "Range ± %", "Deposit USDC", "Deposit WETH", "Brain", "Min confidence", "[ Start ]"]) expect(f).toContain(c);
+    for (const t of ["WALLET & VAULT", "PRICE · RANGE · MOVES", "RACE: YOU VS JUST HOLDING", "FEE HEATMAP", "DECISION FEED", "SETUP: CHOOSE, THEN START"]) expect(f).toContain(t);
+    for (const c of ["Rules", "Range ± %", "Deposit USDC", "Deposit WETH", "Brain", "Min confidence", "After Start", "[ Start ]"]) expect(f).toContain(c);
     expect(f).toContain("◀ balanced ▶");
-    expect(f).not.toContain("DECISION FEED");
-    expect(f).toContain("type / for commands");
+    expect(f).toContain("◀ play swaps ▶");
+    expect(f).toContain("┈"); // empty chart frames, not missing panels
+    expect(f).toContain("set your settings on the right, then press Start");
   });
 
   it("start builds one command from the settings", () => {
@@ -85,7 +86,9 @@ describe("setup screen", () => {
     s = press(s, { right: true }).state; // balanced -> aggressive
     s = press({ ...s, index: 1 }, { right: true }).state; // 10 -> 11 %
     const r = press({ ...s, index: s.fields.length - 1 }, { enter: true });
-    expect(r.command).toBe("/start aggressive 11 20000 10 fast 0.80");
+    expect(r.command).toBe("/start aggressive 11 20000 10 fast 0.80 play");
+    const wait = press({ ...s, index: s.fields.length - 2 }, { right: true }).state;
+    expect(press({ ...wait, index: wait.fields.length - 1 }, { enter: true }).command).toBe("/start aggressive 11 20000 10 fast 0.80");
   });
 });
 
@@ -169,6 +172,7 @@ describe("vault settings", () => {
     expect(press({ ...v, index: at("brain") }, { right: true }).command).toBe("/brain llm");
     expect(press({ ...v, index: at("minConf") }, { left: true }).command).toBe("/confidence 0.75");
     expect(press({ ...setupControls(), index: 4 }, { right: true }).command).toBeUndefined();
+    expect(setupControls().fields[4]!.key).toBe("brain");
   });
 
   it("type a number, Esc cancels, garbage ignored", () => {

@@ -228,8 +228,9 @@ async function start(s: Session, args: string[]): Promise<Output> {
   lines.push(...(await brain(s, [brainName])).lines);
   const c = await run(s, `/confidence ${conf}`);
   lines.push(...c.lines);
-  lines.push("ready. Auto-pilot is off: press Start under Agent, or Play real swaps.");
-  return out(lines, v.data);
+  const play = args[6] === "play";
+  lines.push(play ? "ready. Playing real swaps now: watch the charts." : "ready. Press Play real swaps, or start the Auto-pilot.");
+  return out(lines, { ...(v.data as object), play });
 }
 
 async function ghostAdd(s: Session, args: string[]): Promise<Output> {
