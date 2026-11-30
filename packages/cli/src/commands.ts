@@ -31,7 +31,8 @@ export const HELP: [string, string][] = [
   ["/tick", "one agent decision now"],
   ["/pause | /resume", "pause or resume the agent"],
   ["/move <hold|exit|resize bps|shift lo up|migrate pool lo up>", "manual move (preview, then y)"],
-  ["/replay [n] [price|amount]", "replay n real swaps; agent decides every block"],
+  ["/replay [n] [price|amount] [pauseMs]", "replay n real swaps; agent decides every block"],
+  ["/confidence <0..1>", "fast brain acts only at or above this confidence"],
   ["/epoch close", "close the vault epoch (pay or slash)"],
   ["/explain <question>", "ask why (also: just type a question)"],
   ["/watch", "Malta Watch address"],
@@ -78,6 +79,13 @@ export async function run(s: Session, input: string): Promise<Output> {
       return move(s, args);
     case "/replay":
       return replayCmd(s, args);
+    case "/confidence": {
+      const v = Number(args[0]);
+      if (!Number.isFinite(v) || v < 0 || v > 1) return out("usage: /confidence <0..1>");
+      await s.ensureAgent();
+      s.strategy!.fast.min_confidence = v;
+      return out(`fast brain acts at confidence >= ${v.toFixed(2)}, below that it abstains`);
+    }
     case "/epoch":
       return epoch(s, args);
     case "/explain":
@@ -321,22 +329,31 @@ async function replayCmd(s: Session, args: string[]): Promise<Output> {
   const n = Number(args[0] ?? 175);
   const mode = (args[1] ?? "price") as "price" | "amount";
   const w = s.world;
+  const pauseMs = Number(args[2] ?? 0);
+  if (s.replaying) return out("a replay is already running");
   const counts: Record<string, number> = {};
-  const steps = await replay(w.fx, {
-    url: w.fork.url,
-    key: ANVIL_KEYS[0],
-    swapRouter: w.routers.swap,
-    pool: w.d.pools[0]!,
-    count: n,
-    mode,
-    onBlock: async () => {
-      const r = await a.tick();
-      if (r) {
-        counts[`${r.choice}:${r.verdict}`] = (counts[`${r.choice}:${r.verdict}`] ?? 0) + 1;
-        s.record(r);
-      }
-    },
-  });
+  s.replaying = true;
+  let steps;
+  try {
+    steps = await replay(w.fx, {
+      url: w.fork.url,
+      key: ANVIL_KEYS[0],
+      swapRouter: w.routers.swap,
+      pool: w.d.pools[0]!,
+      count: n,
+      mode,
+      pauseMs: Number.isFinite(pauseMs) ? pauseMs : 0,
+      onBlock: async () => {
+        const r = await a.tick();
+        if (r) {
+          counts[`${r.choice}:${r.verdict}`] = (counts[`${r.choice}:${r.verdict}`] ?? 0) + 1;
+          s.record(r);
+        }
+      },
+    });
+  } finally {
+    s.replaying = false;
+  }
   return out([`replayed ${steps.length} real swaps (${mode} mode)`, ...Object.entries(counts).map(([k, v]) => `  ${k} x${v}`)], counts);
 }
 

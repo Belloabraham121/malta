@@ -7,6 +7,11 @@ import { ANVIL_KEYS, buildWorld, loadEnv, loadFixture, type World } from "@malta
 import type { Address, Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
+export interface Snapshot {
+  state: import("@malta/sdk").BrainState | null;
+  heat: { from: number; width: number; center: number; values: number[] } | null;
+}
+
 export const FEED_PORT = 7457;
 export const WATCH_PORT = 7456;
 
@@ -124,6 +129,30 @@ export class Session extends EventEmitter {
 
   record(r: DecisionRecord) {
     this.emit("decision", r);
+  }
+
+  /** True while /replay is running in the background. */
+  replaying = false;
+
+  /**
+   * Live data for the dashboard panels, read from the chain: vault state, rules and the hook's fee
+   * heatmap around the price. Null parts mean "not available yet".
+   */
+  async snapshot(): Promise<Snapshot> {
+    if (!this.agentClient || !this.vault) return { state: null, heat: null };
+    const c = this.agentClient;
+    try {
+      const state = await c.brainState(this.vault, this.ghosts);
+      const width = await c.bucketWidth(state.pool.id);
+      const center = Math.floor(state.pool.spotTick / width);
+      const from = center - 40;
+      const b = await c.bucketTotals(state.pool.id, from, center + 40);
+      // Fee in USDC units + WETH converted at ~1e12 raw ratio is enough for a relative picture.
+      const values = b.map((x) => Number(x.fee0) + Number(x.fee1) / 1e12);
+      return { state, heat: { from, width, values, center } };
+    } catch {
+      return { state: null, heat: null };
+    }
   }
 
   fixture() {
