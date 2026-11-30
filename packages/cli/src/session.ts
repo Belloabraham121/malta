@@ -2,14 +2,25 @@ import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { Agent, DecisionLog, Feed, loadDeployment, maltaHome, saveDeployment, type DecisionRecord, type SavedDeployment } from "@malta/agent";
 import { AnswerTape, parseStrategy, type ChatOptions, type Strategy } from "@malta/brain";
-import { Malta, maltaVaultAbi, type Deployment } from "@malta/sdk";
+import { MAINNET, Malta, maltaVaultAbi, type Deployment } from "@malta/sdk";
 import { ANVIL_KEYS, buildWorld, loadEnv, loadFixture, type World } from "@malta/sim";
 import type { Address, Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
+export interface Wallet {
+  address: string;
+  usdc: bigint; // 6 decimals
+  weth: bigint; // 18 decimals
+  shares: bigint;
+  totalShares: bigint;
+  /** Your share of the vault in WETH units at the TWAP. */
+  myValue: bigint;
+}
+
 export interface Snapshot {
   state: import("@malta/sdk").BrainState | null;
   heat: { from: number; width: number; center: number; values: number[] } | null;
+  wallet?: Wallet | null;
 }
 
 export const FEED_PORT = 7457;
@@ -139,7 +150,8 @@ export class Session extends EventEmitter {
    * heatmap around the price. Null parts mean "not available yet".
    */
   async snapshot(): Promise<Snapshot> {
-    if (!this.agentClient || !this.vault) return { state: null, heat: null };
+    const wallet = await this.wallet().catch(() => null);
+    if (!this.agentClient || !this.vault) return { state: null, heat: null, wallet };
     const c = this.agentClient;
     try {
       const state = await c.brainState(this.vault, this.ghosts);
@@ -149,10 +161,28 @@ export class Session extends EventEmitter {
       const b = await c.bucketTotals(state.pool.id, from, center + 40);
       // Fee in USDC units + WETH converted at ~1e12 raw ratio is enough for a relative picture.
       const values = b.map((x) => Number(x.fee0) + Number(x.fee1) / 1e12);
-      return { state, heat: { from, width, values, center } };
+      if (wallet && wallet.totalShares > 0n) wallet.myValue = (state.navValue * wallet.shares) / wallet.totalShares;
+      return { state, heat: { from, width, values, center }, wallet };
     } catch {
-      return { state: null, heat: null };
+      return { state: null, heat: null, wallet };
     }
+  }
+
+  /** Your wallet: token balances and your share of the vault. */
+  async wallet(): Promise<Wallet | null> {
+    const m = this.manager;
+    if (!m?.wallet) return null;
+    const me = m.wallet.account.address;
+    const [usdc, weth] = await Promise.all([m.balance(MAINNET.usdc, me), m.balance(MAINNET.weth, me)]);
+    let shares = 0n;
+    let totalShares = 0n;
+    if (this.vault) {
+      [shares, totalShares] = await Promise.all([
+        m.shares(this.vault, me),
+        m.public.readContract({ address: this.vault, abi: maltaVaultAbi, functionName: "totalSupply" }) as Promise<bigint>,
+      ]);
+    }
+    return { address: me, usdc, weth, shares, totalShares, myValue: 0n };
   }
 
   fixture() {
