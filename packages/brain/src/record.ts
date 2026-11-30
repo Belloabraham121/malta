@@ -30,8 +30,17 @@ export class AnswerTape {
     }
   }
 
-  key(block: bigint, hash: string, brain: string) {
-    return `${block}:${hash}:${brain}`;
+  private readonly counters = new Map<string, number>();
+
+  /**
+   * Key for the next answer of `brain`: the n-th fast answer, the n-th llm answer. Order-based, because
+   * fork block times follow the wall clock and would change a state hash between runs. Replaying the
+   * same answers in order makes the same moves, so the run repeats.
+   */
+  next(brain: string): string {
+    const n = this.counters.get(brain) ?? 0;
+    this.counters.set(brain, n + 1);
+    return `${brain}:${n}`;
   }
 
   get(key: string): BrainAnswer | undefined {
