@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Malta Watch</title>
+    <style>
+      :root { color-scheme: dark; --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --dim: #8b949e;
+        --rules: #e3b341; --fast: #39c5cf; --llm: #d2a8ff; --ok: #3fb950; --bad: #f85149; --hold: #8b949e; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; padding: 12px; }
+      .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; }
+      .feed { max-height: 360px; overflow: auto; }
+      .row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .dim { color: var(--dim); }
+      header { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 16px; flex-wrap: wrap; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -15,21 +15,28 @@
     "typecheck": "tsc -b packages/sdk packages/sim packages/brain packages/agent packages/cli packages/watch",
     "test:ts": "vitest run",
     "test:ts:fork": "MALTA_FORK_TESTS=1 vitest run",
-    "malta": "tsx packages/cli/src/main.tsx"
+    "malta": "tsx packages/cli/src/main.tsx",
+    "watch": "npm run dev -w @malta/watch",
+    "watch:build": "npm run build -w @malta/watch"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@types/ws": "8.18.2",
+    "@vitejs/plugin-react": "6.3.0",
     "ink-testing-library": "4.0.0",
+    "playwright-core": "1.65.1",
     "solhint": "6.2.5",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
+    "vite": "8.4.0",
     "vitest": "5.1.2"
   },
   "dependencies": {
     "ink": "8.0.0",
     "react": "19.3.1",
+    "react-dom": "19.3.1",
     "viem": "2.58.8",
     "ws": "8.23.1",
     "yaml": "2.9.1",
