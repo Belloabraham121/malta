@@ -191,26 +191,9 @@ function Bottom({ p }: { p: ScreenProps }) {
   );
 }
 
-/** Before anything runs: one panel of settings and a Start button. */
-function SetupScreen(p: ScreenProps) {
-  const W = Math.max(80, Math.min(p.width, 110));
-  return (
-    <Box flexDirection="column" width={W}>
-      <Text bold inverse>
-        {` ${p.title} `}
-      </Text>
-      <Box marginTop={1} paddingX={1} flexDirection="column">
-        <Text bold>Set up your vault, then press Start.</Text>
-        <Text dimColor>Start runs a local copy of Ethereum mainnet, opens your vault and deposits test money.</Text>
-      </Box>
-      <SettingsPanel p={p} width={Math.min(W, 90)} title="Setup" />
-      <Bottom p={p} />
-    </Box>
-  );
-}
-
-/** Inside your vault: the same panels as the web view, plus Wallet and Settings. */
-function VaultScreen(p: ScreenProps) {
+/** One screen: charts, heatmap, race, feed and wallet on the left; settings on the right. */
+export function Screen(p: ScreenProps) {
+  const setup = p.controls.screen === "setup";
   const W = Math.max(100, p.width);
   const left = Math.floor(W * 0.58);
   const right = W - left;
@@ -240,12 +223,12 @@ function VaultScreen(p: ScreenProps) {
                 </Text>
               </>
             ) : (
-              <Text dimColor>loading vault…</Text>
+              <Text dimColor>{setup ? "not started: set your settings on the right, then press Start" : "loading vault…"}</Text>
             )}
           </Panel>
           <Panel title="Price · range · moves" width={left}>
             {p.records.length < 2 ? (
-              <Text dimColor>no data yet: press Play real swaps (Replay) or start the Auto-pilot</Text>
+              <EmptyChart width={inner} height={8} note={setup ? "the price chart starts after Start" : "waiting for swaps: Play real swaps or Auto-pilot"} />
             ) : (
               (() => {
                 const v = priceView(p.records, inner, 8);
@@ -265,7 +248,7 @@ function VaultScreen(p: ScreenProps) {
           </Panel>
           <Panel title="Race: you vs just holding" width={left}>
             {race.malta.length < 2 ? (
-              <Text dimColor>not enough data yet</Text>
+              <EmptyChart width={inner} height={4} note="you vs just holding, once swaps run" />
             ) : (
               <>
                 {plot(
@@ -296,7 +279,7 @@ function VaultScreen(p: ScreenProps) {
                 </Text>
               ))
             ) : (
-              <Text dimColor>no chain data</Text>
+              <EmptyChart width={inner} height={2} note="fees per price bucket, read from the hook" />
             )}
           </Panel>
           <Panel title="Decision feed" width={left}>
@@ -317,15 +300,28 @@ function VaultScreen(p: ScreenProps) {
               ))}
           </Panel>
         </Box>
-        <SettingsPanel p={p} width={right} title="Settings for this vault" />
+        <SettingsPanel p={p} width={right} title={setup ? "Setup: choose, then Start" : "Settings for this vault"} />
       </Box>
       <Bottom p={p} />
     </Box>
   );
 }
 
-export function Screen(p: ScreenProps) {
-  return p.controls.screen === "setup" ? <SetupScreen {...p} /> : <VaultScreen {...p} />;
+/** A blank chart frame (dotted baseline) so the layout never jumps. */
+function EmptyChart({ width, height, note }: { width: number; height: number; note: string }) {
+  const rows = Array.from({ length: height }, (_, i) => (i === height - 1 ? "┈".repeat(width) : " ".repeat(width)));
+  return (
+    <>
+      {rows.map((r, i) => (
+        <Text key={i} dimColor>
+          {r}
+        </Text>
+      ))}
+      <Text dimColor wrap="truncate-end">
+        {note}
+      </Text>
+    </>
+  );
 }
 
 /** Interactive app. Arrows always drive Settings; typing goes to the prompt; "/" opens the command list. */
@@ -404,6 +400,11 @@ export function App({ session }: { session: Session }) {
         const r = await run(session, line);
         say(r.lines);
         if (r.confirm) setPending(r.confirm);
+        // Start with "play swaps": real trades start right away, slow enough to watch.
+        if (line.startsWith("/start") && (r.data as { play?: boolean } | undefined)?.play) {
+          setControls(vaultControls());
+          void exec("/replay 175 price 400");
+        }
       }
     } catch (e) {
       say([`error: ${(e as Error).message.split("\n")[0]}`]);

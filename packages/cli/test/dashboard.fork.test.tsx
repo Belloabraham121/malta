@@ -47,6 +47,7 @@ describe.skipIf(!process.env.MALTA_FORK_TESTS)("simple CLI flow on mainnet fork"
     await use("usdc", typeNumber(8000));
     await use("weth", typeNumber(3));
     await use("brain", [{ left: true }]); // fast -> rules
+    await use("autoplay", [{ right: true }]); // play swaps -> wait (the test replays below)
     const o = await use("start", [{ enter: true }]);
     const text = o!.lines.join("\n");
     expect(text).toMatch(/mainnet fork at block 26519999/);

@@ -60,6 +60,9 @@ export function setupControls(): ControlsState {
         options: ["rules", "fast", "llm"],
       }),
       f("Agent", "minConf", "Min confidence", "number", "0.80", "fast AI acts only when this sure; less sure goes to the slow AI", { step: 0.05 }),
+      f("Go", "autoplay", "After Start", "choice", "play swaps", "play swaps: real mainnet trades start right away so you see it run · wait: do nothing yet", {
+        options: ["play swaps", "wait"],
+      }),
       f("Go", "start", "Start", "action", "Start", "starts the mainnet fork, opens your vault and deposits (about 30 s)"),
     ],
   };
@@ -174,7 +177,7 @@ function actionCommand(s: ControlsState, key: string, ctx: Ctx): string | undefi
   const g = (k: string) => get(s, k);
   switch (key) {
     case "start":
-      return `/start ${g("preset")} ${g("widthPct")} ${g("usdc")} ${g("weth")} ${g("brain")} ${g("minConf")}`;
+      return `/start ${g("preset")} ${g("widthPct")} ${g("usdc")} ${g("weth")} ${g("brain")} ${g("minConf")}${g("autoplay") === "play swaps" ? " play" : ""}`;
     case "agent":
       return !ctx.agentRunning ? "/run" : ctx.agentPaused ? "/resume" : "/pause";
     case "applyRange":
