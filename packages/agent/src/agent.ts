@@ -24,6 +24,7 @@ export class Agent {
   private ghostPool = new Map<bigint, number>();
   private ghosts: bigint[];
   paused = false;
+  private static seq = 0;
   private busy = false;
   lastState: BrainState | null = null;
 
@@ -106,6 +107,7 @@ export class Agent {
     tx?: string,
   ): DecisionRecord {
     const r: DecisionRecord = {
+      id: `${Date.now()}-${++Agent.seq}`,
       t: s.time,
       block: s.block.toString(),
       brain: brain ?? p?.brain ?? "rules",

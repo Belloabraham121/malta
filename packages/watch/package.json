@@ -1,0 +1,11 @@
+{
+  "name": "@malta/watch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 7456 --strictPort",
+    "build": "vite build"
+  },
+  "dependencies": { "@malta/sdk": "0.1.0", "react": "19.3.1", "react-dom": "19.3.1", "viem": "2.58.8" }
+}

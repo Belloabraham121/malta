@@ -3,6 +3,8 @@ import { dirname } from "node:path";
 
 /** One line of decisions.jsonl. Read by the CLI feed, Malta Watch and `explain`. */
 export interface DecisionRecord {
+  /** Unique per decision (wall-clock ms + counter), so identical decisions are never merged. */
+  id?: string;
   t: number; // unix seconds (chain time)
   block: string;
   brain: "rules" | "fast" | "llm" | "manual";
