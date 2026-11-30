@@ -49,7 +49,7 @@ export async function startFork(opts: { port?: number; forkBlock?: number } = {}
     { stdio: "ignore" },
   );
   const url = `http://127.0.0.1:${port}`;
-  const client = createPublicClient({ chain: mainnet, transport: http(url) });
+  const client = createPublicClient({ chain: mainnet, pollingInterval: 50, transport: http(url) });
   const started = Date.now();
   for (;;) {
     try {
@@ -81,7 +81,7 @@ export function fixtureForkBlock(): number {
 
 /** Runs contracts/script/Deploy.s.sol against the fork and reads the addresses back. */
 export async function deployMalta(url: string): Promise<Deployment & { startBlock: bigint }> {
-  const pub = createPublicClient({ chain: mainnet, transport: http(url) });
+  const pub = createPublicClient({ chain: mainnet, pollingInterval: 50, transport: http(url) });
   const [realSqrt] = await pub.readContract({
     address: MAINNET.stateView,
     abi: stateViewAbi,
@@ -136,7 +136,7 @@ async function setErc20Balance(url: string, token: Address, who: Address, amount
   const test = createTestClient({ chain: mainnet, mode: "anvil", transport: http(url) });
   const key = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [who, slot]));
   await test.setStorageAt({ address: token, index: key, value: numberToHex(amount, { size: 32 }) as Hex });
-  const pub = createPublicClient({ chain: mainnet, transport: http(url) });
+  const pub = createPublicClient({ chain: mainnet, pollingInterval: 50, transport: http(url) });
   const got = await pub.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [who] });
   if (got !== amount) throw new Error(`balance slot ${slot} wrong for ${token}`);
 }
@@ -148,7 +148,7 @@ export interface Routers {
 
 /** Deploys the v4 test routers (liquidity and swap) from account 0 and approves them for `owners`. */
 export async function deployRouters(url: string, owners: Hex[]): Promise<Routers> {
-  const pub = createPublicClient({ chain: mainnet, transport: http(url) });
+  const pub = createPublicClient({ chain: mainnet, pollingInterval: 50, transport: http(url) });
   const w = walletFor(url, ANVIL_KEYS[0]);
   const deploy = async (abi: readonly unknown[], bytecode: Hex) => {
     const hash = await w.deployContract({ abi: abi as never, bytecode, args: [MAINNET.poolManager] as never });
@@ -172,7 +172,7 @@ export async function deployRouters(url: string, owners: Hex[]): Promise<Routers
 
 /** Adds `liquidity` on [lower, upper) through the test router, paid by `key`. */
 export async function addLiquidity(url: string, key: Hex, router: Address, pool: PoolKey, lower: number, upper: number, liquidity: bigint) {
-  const pub = createPublicClient({ chain: mainnet, transport: http(url) });
+  const pub = createPublicClient({ chain: mainnet, pollingInterval: 50, transport: http(url) });
   const w = walletFor(url, key);
   const hash = await w.writeContract({
     address: router,
