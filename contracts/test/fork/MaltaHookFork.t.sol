@@ -73,7 +73,7 @@ contract MaltaHookForkTest is ForkBase {
         uint128 L = realLiquidity / 2;
         _addLiquidity(twin, lower, upper, L, bytes32(uint256(1)));
 
-        vm.warp(block.timestamp + hook.TWAP_WINDOW());
+        vm.warp(vm.getBlockTimestamp() + hook.TWAP_WINDOW());
         uint256 ghostId = hook.createGhost(hooked, lower, upper, L);
         MaltaHook.BucketTotals[] memory start = hook.bucketTotals(hookedId, lower / width, upper / width - 1);
         (uint256 in0Before, uint256 in1Before) = MANAGER.getFeeGrowthInside(twinId, lower, upper);
@@ -81,7 +81,7 @@ contract MaltaHookForkTest is ForkBase {
         for (uint256 i = 0; i < realSwaps.length; ++i) {
             _replayAmount(hooked, realSwaps[i]);
             _replayAmount(twin, realSwaps[i]);
-            vm.warp(block.timestamp + 12);
+            vm.warp(vm.getBlockTimestamp() + 12);
         }
         // Both pools must still be inside the range for the comparison to be exact.
         assertGt(_tick(twinId), lower);

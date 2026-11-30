@@ -20,7 +20,7 @@ contract MaltaHookGhostTest is MaltaHookFixture {
     function setUp() public override {
         super.setUp();
         registry.setManager(alice, true);
-        vm.warp(block.timestamp + hook.TWAP_WINDOW()); // TWAP has a full window of history
+        vm.warp(vm.getBlockTimestamp() + hook.TWAP_WINDOW()); // TWAP has a full window of history
     }
 
     // ---------- 1B.7 createGhost checks ----------
@@ -87,7 +87,7 @@ contract MaltaHookGhostTest is MaltaHookFixture {
         vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(
-                Twap.TwapWindowTooLong.selector, uint32(block.timestamp), uint32(block.timestamp - 1800)
+                Twap.TwapWindowTooLong.selector, uint32(vm.getBlockTimestamp()), uint32(vm.getBlockTimestamp() - 1800)
             )
         );
         hook.createGhost(fresh, -100, 100, 1e18); // fresh pool: spacing 10, width 100
@@ -106,7 +106,7 @@ contract MaltaHookGhostTest is MaltaHookFixture {
     function test_createStoresAndEmits() public {
         MaltaHook.BucketTotals[] memory expectedTotals = hook.bucketTotals(hookedId, -1, 0);
         uint160 price = hook.twapSqrtPriceX96(hookedId);
-        uint32 expiry = uint32(block.timestamp) + hook.GHOST_LIFETIME();
+        uint32 expiry = uint32(vm.getBlockTimestamp()) + hook.GHOST_LIFETIME();
 
         vm.expectEmit(true, true, true, true, address(hook));
         emit MaltaHook.GhostCreated(1, alice, hookedId, -600, 600, 1e18, price, expiry, expectedTotals);
@@ -167,7 +167,7 @@ contract MaltaHookGhostTest is MaltaHookFixture {
         for (uint256 i = 0; i < 3; ++i) {
             hook.createGhost(hooked, -600, 600, 1e18);
         }
-        vm.warp(block.timestamp + hook.GHOST_LIFETIME());
+        vm.warp(vm.getBlockTimestamp() + hook.GHOST_LIFETIME());
         assertFalse(hook.isGhostActive(first), "expired at expiry time");
         hook.createGhost(hooked, -600, 600, 1e18); // all four expired, so this works
         assertEq(hook.ghostIdsOf(alice).length, 1);
@@ -235,7 +235,7 @@ contract MaltaHookGhostTest is MaltaHookFixture {
             int256 amount = -int256(bound(seed >> 8, 1e15, 2e18)); // small: price stays in range
             _swap(hooked, zeroForOne, amount);
             _swap(plain, zeroForOne, amount);
-            vm.warp(block.timestamp + 13);
+            vm.warp(vm.getBlockTimestamp() + 13);
         }
         assertGt(_tick(plainId), -600);
         assertLt(_tick(plainId), 600);
@@ -278,7 +278,7 @@ contract MaltaHookGhostTest is MaltaHookFixture {
         uint256 id = hook.createGhost(hooked, -600, 600, 1e20);
         MaltaHook.BucketTotals[] memory start = _startTotals(id);
         _swap(hooked, false, -5e20); // push the price far above the range
-        vm.warp(block.timestamp + 2 * hook.TWAP_WINDOW());
+        vm.warp(vm.getBlockTimestamp() + 2 * hook.TWAP_WINDOW());
         assertGt(hook.twapTick(hookedId), 600);
         MaltaHook.GhostScore memory s = hook.ghostScore(id, start);
         assertLt(s.score, 0, "range sold out below market: worse than holding");
@@ -313,7 +313,7 @@ contract MaltaHookGhostTest is MaltaHookFixture {
     function _swapsNearPrice(uint256 n, uint256 size) internal {
         for (uint256 i = 0; i < n; ++i) {
             _swap(hooked, i % 2 == 0, -int256(size));
-            vm.warp(block.timestamp + 13);
+            vm.warp(vm.getBlockTimestamp() + 13);
         }
     }
 

@@ -28,6 +28,7 @@
     "var-name-mixedcase": "off",
     "gas-strict-inequalities": "off",
     "immutable-vars-naming": "off",
+    "gas-indexed-events": "off",
     "gas-struct-packing": "off",
     "max-line-length": [
       "error",

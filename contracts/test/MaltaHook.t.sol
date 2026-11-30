@@ -255,10 +255,10 @@ contract MaltaHookTest is MaltaHookFixture {
         _swap(hooked, true, -1e15);
         _swap(hooked, false, -1e15);
         assertEq(hook.twapSize(hookedId), 1, "same block as initialize: no new slot");
-        vm.warp(block.timestamp + 12);
+        vm.warp(vm.getBlockTimestamp() + 12);
         _swap(hooked, true, -1e15);
         assertEq(hook.twapSize(hookedId), 1, "12 s later: under the 60 s checkpoint interval");
-        vm.warp(block.timestamp + 60);
+        vm.warp(vm.getBlockTimestamp() + 60);
         _swap(hooked, true, -1e15);
         _swap(hooked, true, -1e15);
         assertEq(hook.twapSize(hookedId), 2);
@@ -267,19 +267,19 @@ contract MaltaHookTest is MaltaHookFixture {
     function test_twapRevertsUntilWindowOfHistory() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                Twap.TwapWindowTooLong.selector, uint32(block.timestamp), uint32(block.timestamp - 1800)
+                Twap.TwapWindowTooLong.selector, uint32(vm.getBlockTimestamp()), uint32(vm.getBlockTimestamp() - 1800)
             )
         );
         hook.twapTick(hookedId);
-        vm.warp(block.timestamp + 1800);
+        vm.warp(vm.getBlockTimestamp() + 1800);
         assertEq(hook.twapTick(hookedId), 0);
     }
 
     function test_twapFollowsPriceAndResistsOneBlockSpike() public {
-        vm.warp(block.timestamp + 3600);
+        vm.warp(vm.getBlockTimestamp() + 3600);
         _swap(hooked, true, -2e20); // move the price down
         int24 moved = _tick(hookedId);
-        vm.warp(block.timestamp + 3600);
+        vm.warp(vm.getBlockTimestamp() + 3600);
         assertApproxEqAbs(int256(hook.twapTick(hookedId)), int256(moved), 1);
 
         // A spike inside one block does not move the TWAP at all.
@@ -344,7 +344,7 @@ contract MaltaHookTest is MaltaHookFixture {
             } catch {
                 // The plain pool refused too; nothing to compare.
             }
-            vm.warp(block.timestamp + (seed >> 200) % 600);
+            vm.warp(vm.getBlockTimestamp() + (seed >> 200) % 600);
         }
         (uint160 p1,,,) = manager.getSlot0(plainId);
         (uint160 p2,,,) = manager.getSlot0(hookedId);
@@ -354,10 +354,10 @@ contract MaltaHookTest is MaltaHookFixture {
     // ---------- gas ----------
 
     function test_swapGasOverhead() public {
-        vm.warp(block.timestamp + 12);
+        vm.warp(vm.getBlockTimestamp() + 12);
         _swap(hooked, true, -1e15); // warm the TWAP state slot and this block's observation
         _swap(plain, true, -1e15);
-        vm.warp(block.timestamp + 12);
+        vm.warp(vm.getBlockTimestamp() + 12);
 
         uint256 g = gasleft();
         _swap(plain, true, -1e15);
