@@ -121,7 +121,7 @@ library RuleBox {
     // ---------- validation ----------
 
     /// @notice Reverts unless the rules are internally consistent.
-    function validate(Rules memory r) public pure {
+    function validate(Rules memory r) internal pure {
         if (
             r.minWidth == 0 || r.minWidth > r.maxWidth || r.maxMovesPerDay == 0 || r.maxSlippageTicks == 0
                 || r.maxTwapDeviation == 0 || r.maxLossVsHoldBps == 0 || r.maxLossVsHoldBps > 10_000
@@ -129,7 +129,7 @@ library RuleBox {
     }
 
     /// @notice Reverts unless every field of `next` is equal to or stricter than `current`.
-    function requireTighter(Rules memory current, Rules memory next) public pure {
+    function requireTighter(Rules memory current, Rules memory next) internal pure {
         validate(next);
         if (
             next.cooldown < current.cooldown || next.maxMovesPerDay > current.maxMovesPerDay
@@ -144,7 +144,7 @@ library RuleBox {
     /// @notice The verdict on one move. Same inputs, same answer, for preview and propose.
     /// @dev Exit is always allowed while a position exists (Active or Cooling), even in cooldown or
     ///      over the move cap: leaving must never be blocked by rules. Its swap is still price-limited.
-    function check(Move memory m, Rules memory r, Context memory c) public pure returns (Reason) {
+    function check(Move memory m, Rules memory r, Context memory c) internal pure returns (Reason) {
         if (c.state == State.Retired) return Reason.BadState;
         if (m.kind == Kind.Hold) return Reason.Ok;
 

@@ -63,4 +63,20 @@ else
   echo "WARN: aderyn not installed; skipped"
 fi
 
+step "TypeScript: ABIs up to date"
+cd "$ROOT"
+if [[ -d packages/sdk/src/generated ]]; then
+  # Slither rebuilds without test contracts; rebuild so the router artifacts exist.
+  (cd "$CONTRACTS" && forge build >/dev/null)
+  node scripts/gen-abis.mjs >/dev/null
+  git diff --quiet -- packages/sdk/src/generated || fail "packages/sdk/src/generated is stale: commit the regenerated ABIs"
+fi
+
+step "TypeScript: typecheck"
+npx --no-install tsc -p tsconfig.json || fail "tsc"
+
+step "TypeScript: tests (fork tests too when --ci or MALTA_FORK_TESTS=1)"
+if [[ "$PROFILE" == "ci" ]]; then export MALTA_FORK_TESTS=1; fi
+npx --no-install vitest run || fail "vitest"
+
 printf '\n\033[32mAll checks passed.\033[0m\n'
