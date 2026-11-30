@@ -13,6 +13,7 @@ import {CurrencySettler} from "@openzeppelin/uniswap-hooks/utils/CurrencySettler
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
@@ -343,6 +344,33 @@ contract MaltaVault is ERC20, ReentrancyGuardTransient, IUnlockCallback {
         (amount0, amount1) = _holdings(p, k, spot);
     }
 
+    /// @notice Most shares that `amount0` and `amount1` can buy right now, minus a small safety margin
+    ///         (1e-6 + 1 share) so deposit()'s round-up never asks for more than given.
+    function previewShares(uint256 amount0, uint256 amount1) external view returns (uint256 shares) {
+        uint256 supply = totalSupply();
+        Position memory p = position;
+        PoolKey memory k = pools[p.pool];
+        // slither-disable-next-line unused-return (only the price is needed)
+        (uint160 spot,,,) = poolManager.getSlot0(k.toId());
+        if (supply == 0) {
+            shares = LiquidityAmounts.getLiquidityForAmounts(
+                spot,
+                TickMath.getSqrtPriceAtTick(p.tickLower),
+                TickMath.getSqrtPriceAtTick(p.tickUpper),
+                amount0,
+                amount1
+            );
+        } else {
+            (uint256 t0, uint256 t1) = _holdings(p, k, spot);
+            if (t0 == 0 && t1 == 0) return 0;
+            uint256 s0 = t0 == 0 ? type(uint256).max : FullMath.mulDiv(amount0, supply, t0);
+            uint256 s1 = t1 == 0 ? type(uint256).max : FullMath.mulDiv(amount1, supply, t1);
+            shares = s0 < s1 ? s0 : s1;
+        }
+        shares = shares - shares / 1e6;
+        shares = shares > 1 ? shares - 1 : 0;
+    }
+
     /// @notice NAV and the "just hold" value, both in token1 at the hook TWAP price.
     function navAndHold() public view returns (uint256 nav, uint256 holdValue) {
         Position memory p = position;
@@ -565,7 +593,11 @@ contract MaltaVault is ERC20, ReentrancyGuardTransient, IUnlockCallback {
         if (zeroForOne ? limit >= spot : limit <= spot) return;
         // slither-disable-next-line unused-return (the swap delta is settled via currencyDelta)
         poolManager.swap(
-            k, SwapParams({zeroForOne: zeroForOne, amountSpecified: -int256(amountIn), sqrtPriceLimitX96: limit}), ""
+            k,
+            SwapParams({
+                zeroForOne: zeroForOne, amountSpecified: -SafeCast.toInt256(amountIn), sqrtPriceLimitX96: limit
+            }),
+            ""
         );
     }
 
