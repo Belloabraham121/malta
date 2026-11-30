@@ -6,9 +6,9 @@ out = "out"
 libs = ["lib"]
 solc_version = "0.8.26"
 evm_version = "cancun"
-via_ir = false
+via_ir = true
 optimizer = true
-optimizer_runs = 800
+optimizer_runs = 200
 bytecode_hash = "none"
 ffi = false
 fs_permissions = [{ access = "read", path = "./out" }, { access = "read", path = "./test/fixtures" }]

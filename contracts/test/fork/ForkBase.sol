@@ -64,7 +64,7 @@ abstract contract ForkBase is Test {
         string memory json = vm.readFile(FIXTURE);
         forkBlock = vm.parseJsonUint(json, ".forkBlock");
         vm.createSelectFork(vm.envOr("MAINNET_RPC", DEFAULT_RPC), forkBlock);
-        forkTimestamp = block.timestamp;
+        forkTimestamp = vm.getBlockTimestamp();
         _loadSwaps(json);
 
         swapRouter = new PoolSwapTest(MANAGER);

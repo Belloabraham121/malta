@@ -94,7 +94,7 @@ contract HookHandler is CommonBase, StdUtils {
     }
 
     function warp(uint256 secondsAhead) external {
-        vm.warp(block.timestamp + bound(secondsAhead, 0, 3600));
+        vm.warp(vm.getBlockTimestamp() + bound(secondsAhead, 0, 3600));
     }
 }
 
