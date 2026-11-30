@@ -76,7 +76,7 @@ step "TypeScript: typecheck"
 npx --no-install tsc -p tsconfig.json || fail "tsc"
 
 step "TypeScript: tests (fork tests too when --ci or MALTA_FORK_TESTS=1)"
-if [[ "$PROFILE" == "ci" ]]; then export MALTA_FORK_TESTS=1; fi
+if [[ "$PROFILE" == "ci" ]]; then export MALTA_FORK_TESTS=1 MALTA_LIVE_LLM=1; fi
 npx --no-install vitest run || fail "vitest"
 
 printf '\n\033[32mAll checks passed.\033[0m\n'
