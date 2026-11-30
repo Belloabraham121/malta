@@ -3,12 +3,32 @@
   "private": true,
   "version": "0.0.0",
   "description": "Malta: rule-bound, fee-proof active liquidity management on Uniswap v4",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "check": "bash scripts/check.sh",
     "check:ci": "bash scripts/check.sh --ci",
-    "lint:sol": "solhint 'contracts/src/**/*.sol' && solhint --config .solhint.test.json 'contracts/test/**/*.sol' 'contracts/script/**/*.sol'"
+    "lint:sol": "solhint 'contracts/src/**/*.sol' && solhint --config .solhint.test.json 'contracts/test/**/*.sol' 'contracts/script/**/*.sol'",
+    "abis": "node scripts/gen-abis.mjs",
+    "typecheck": "tsc -b packages/sdk packages/sim packages/brain packages/agent packages/cli packages/watch",
+    "test:ts": "vitest run",
+    "test:ts:fork": "MALTA_FORK_TESTS=1 vitest run",
+    "malta": "tsx packages/cli/src/main.tsx"
   },
   "devDependencies": {
-    "solhint": "6.2.5"
+    "@types/node": "26.6.11",
+    "@types/ws": "8.18.2",
+    "solhint": "6.2.5",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "viem": "2.58.8",
+    "ws": "8.23.1",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   }
 }
