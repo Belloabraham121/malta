@@ -19,13 +19,17 @@
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
     "@types/ws": "8.18.2",
+    "ink-testing-library": "4.0.0",
     "solhint": "6.2.5",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },
   "dependencies": {
+    "ink": "8.0.0",
+    "react": "19.3.1",
     "viem": "2.58.8",
     "ws": "8.23.1",
     "yaml": "2.9.1",
