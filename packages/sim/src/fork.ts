@@ -45,9 +45,18 @@ export async function startFork(opts: { port?: number; forkBlock?: number } = {}
   const forkBlock = opts.forkBlock ?? fixtureForkBlock();
   const proc: ChildProcess = spawn(
     "anvil",
-    ["--fork-url", mainnetRpc(), "--fork-block-number", String(forkBlock), "--port", String(port), "--host", "127.0.0.1", "--silent"],
-    { stdio: "ignore" },
+    ["--fork-url", mainnetRpc(), "--fork-block-number", String(forkBlock), "--port", String(port), "--host", "127.0.0.1"],
+    { stdio: ["ignore", "pipe", "pipe"] },
   );
+  // Keep anvil's last output so a failed start says why (bad RPC, port in use, …).
+  let log = "";
+  const keep = (d: Buffer) => {
+    log = (log + String(d)).slice(-4000);
+  };
+  proc.stdout?.on("data", keep);
+  proc.stderr?.on("data", keep);
+  let spawnError: Error | null = null;
+  proc.on("error", (e) => (spawnError = e));
   const url = `http://127.0.0.1:${port}`;
   const client = createPublicClient({ chain: mainnet, pollingInterval: 50, transport: http(url) });
   const started = Date.now();
@@ -56,10 +65,11 @@ export async function startFork(opts: { port?: number; forkBlock?: number } = {}
       await client.getChainId();
       break;
     } catch {
-      if (proc.exitCode !== null) throw new Error(`anvil exited with ${proc.exitCode}`);
+      if (spawnError) throw new Error(`could not run anvil (is Foundry installed and on PATH?): ${(spawnError as Error).message}`);
+      if (proc.exitCode !== null) throw new Error(`anvil exited with ${proc.exitCode}: ${anvilReason(log)}`);
       if (Date.now() - started > 60_000) {
         proc.kill();
-        throw new Error("anvil did not start in 60 s");
+        throw new Error(`anvil did not start in 60 s: ${anvilReason(log)}`);
       }
       await sleep(300);
     }
@@ -73,6 +83,21 @@ export async function startFork(opts: { port?: number; forkBlock?: number } = {}
       await sleep(100);
     },
   };
+}
+
+/** Turns anvil's output into one plain line. */
+export function anvilReason(log: string): string {
+  const line = log
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => /error|failed|refused|denied|429|403|timed out|address already in use/i.test(l))
+    .at(-1);
+  const text = line ?? log.trim().split("\n").at(-1) ?? "no output";
+  if (/429|rate.?limit/i.test(text)) return `${text} (the RPC is rate-limiting: set MAINNET_RPC in .env to your own RPC)`;
+  if (/403|forbidden|archive|missing trie node|header not found/i.test(text))
+    return `${text} (this RPC cannot serve old blocks: set MAINNET_RPC in .env to an archive RPC)`;
+  if (/address already in use/i.test(text)) return `${text} (port busy: try again)`;
+  return text.slice(0, 300);
 }
 
 export function fixtureForkBlock(): number {
