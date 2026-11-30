@@ -39,6 +39,8 @@ export interface MaltaOptions {
   chain?: Chain;
   /** First block to scan for Malta events (the deploy block). */
   startBlock?: bigint;
+  /** Receipt/block polling in ms (default 50 on a local fork, 4000 otherwise). */
+  pollingInterval?: number;
 }
 
 /** Typed access to every Malta contract (docs/design/build-plan.md, phase 6). */
@@ -50,7 +52,12 @@ export class Malta {
 
   constructor(opts: MaltaOptions) {
     const chain = opts.chain ?? mainnet;
-    this.public = createPublicClient({ chain, transport: http(opts.rpcUrl) }) as PublicClient<Transport, Chain>;
+    const local = /127\.0\.0\.1|localhost/.test(opts.rpcUrl);
+    const pollingInterval = opts.pollingInterval ?? (local ? 50 : 4000);
+    this.public = createPublicClient({ chain, pollingInterval, transport: http(opts.rpcUrl) }) as PublicClient<
+      Transport,
+      Chain
+    >;
     this.wallet = opts.account
       ? (createWalletClient({ chain, transport: http(opts.rpcUrl), account: opts.account }) as WalletClient<
           Transport,
