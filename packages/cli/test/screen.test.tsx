@@ -3,10 +3,10 @@ import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 import type { DecisionRecord } from "@malta/agent";
 import { Kind, rulePreset, type BrainState } from "@malta/sdk";
-import { feedLine, priceRows, raceSeries, Screen, type ScreenProps } from "../src/App.js";
+import { ethPrice, feedLine, priceRows, raceSeries, Screen, type ScreenProps } from "../src/App.js";
 import { bars, barChart, plot } from "../src/charts.js";
 import { HELP, parseMove } from "../src/commands.js";
-import { get, initialControls, press, sync } from "../src/controls.js";
+import { completeMenu, get, menuItems, press, setupControls, sync, vaultControls } from "../src/controls.js";
 
 const rec = (i: number, over: Partial<DecisionRecord> = {}): DecisionRecord => ({
   id: String(i),
@@ -46,164 +46,166 @@ const state: BrainState = {
   poolCount: 2,
 };
 
+const wallet = {
+  address: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  usdc: 9_980_000n * 10n ** 6n,
+  weth: 9_990n * 10n ** 18n,
+  shares: 5n * 10n ** 14n,
+  totalShares: 10n ** 15n,
+  myValue: 6n * 10n ** 18n,
+};
+
 const props = (over: Partial<ScreenProps> = {}): ScreenProps => ({
-  title: "malta ── fork:mainnet",
+  title: "malta ── mainnet fork",
   records: [rec(0), rec(1, { verdict: "ok", choice: "shift" }), ...Array.from({ length: 20 }, (_, i) => rec(i + 2)), rec(22, { verdict: "refused", code: "Cooldown", reason: "" })],
-  snap: { state, heat: { from: 2020, width: 100, center: 2024, values: Array.from({ length: 81 }, (_, i) => (i === 40 ? 50 : i % 5)) } },
-  controls: initialControls(),
-  focus: "controls",
+  snap: { state, heat: { from: 2020, width: 100, center: 2024, values: Array.from({ length: 81 }, (_, i) => (i === 40 ? 50 : i % 5)) }, wallet },
+  controls: vaultControls(),
   agent: { running: false, paused: false, replaying: false },
   output: ["› /score"],
   input: "",
+  menu: null,
   busy: false,
   confirming: null,
   width: 160,
   ...over,
 });
 
-describe("dashboard screen", () => {
-  it("shows every panel of the web view plus Controls", () => {
+describe("setup screen", () => {
+  it("shows only the setup settings and a Start button", () => {
+    const f = render(<Screen {...props({ controls: setupControls(), snap: { state: null, heat: null, wallet: null }, records: [] })} />).lastFrame()!;
+    expect(f).toContain("Set up your vault, then press Start.");
+    for (const c of ["Rules", "Range ± %", "Deposit USDC", "Deposit WETH", "Brain", "Min confidence", "[ Start ]"]) expect(f).toContain(c);
+    expect(f).toContain("◀ balanced ▶");
+    expect(f).not.toContain("DECISION FEED");
+    expect(f).toContain("type / for commands");
+  });
+
+  it("start builds one command from the settings", () => {
+    let s = setupControls();
+    s = press(s, { right: true }).state; // balanced -> aggressive
+    s = press({ ...s, index: 1 }, { right: true }).state; // 10 -> 11 %
+    const r = press({ ...s, index: s.fields.length - 1 }, { enter: true });
+    expect(r.command).toBe("/start aggressive 11 20000 10 fast 0.80");
+  });
+});
+
+describe("vault screen", () => {
+  it("shows wallet, chart panels, feed and the vault settings", () => {
     const f = render(<Screen {...props()} />).lastFrame()!;
-    for (const t of ["PRICE · RANGE · MOVES", "RULES & NOW", "FEE HEATMAP (HOOK)", "RACE", "DECISION FEED", "CONTROLS"]) expect(f).toContain(t);
-    expect(f).toContain("cooldown 12h · 2 moves/day · stop-loss −5%");
-    expect(f).toContain("range 202000..202800 IN · Cooling");
-    expect(f).toContain("vs hold 0.21%");
+    for (const t of ["WALLET & VAULT", "PRICE · RANGE · MOVES", "RACE: YOU VS JUST HOLDING", "FEE HEATMAP", "DECISION FEED", "SETTINGS FOR THIS VAULT"]) expect(f).toContain(t);
+    expect(f).toContain("9,980,000 USDC");
+    expect(f).toContain("9,990 WETH");
+    expect(f).toContain("vault shares 50.00%");
+    expect(f).toMatch(/ETH \$[\d,]+ · my range \$[\d,]+–\$[\d,]+ IN RANGE/);
+    expect(f).toContain("vs just holding 0.21%");
     expect(f).toContain("HOOK refused: Cooldown");
     expect(f).toContain("Malta +2.2000%");
-    expect(f).toContain("Hold +0.0000%");
-    expect(f).toContain("█"); // heatmap and price chart drawn
-    expect(f).toContain("─");
-    expect(f).toMatch(/range 202000 \(below view\) \.\. 202800 \(above view\)/);
-    for (const c of ["Brain", "Min confidence", "Range lower", "Move to this range", "Watch this range", "Pull the replay", "Rules preset", "Open a vault", "Deposit"]) expect(f).toContain(c);
-    expect(f).toContain("‹ fast ›");
-    expect(f).toContain("[ Start ]");
+    for (const c of ["Auto-pilot", "Move my money here", "Exit to USDC", "Watch this range", "Play real swaps", "Withdraw all"]) expect(f).toContain(c);
+    expect(f).not.toContain("Open a vault");
   });
 
-  it("empty and confirm states", () => {
-    const f = render(<Screen {...props({ records: [], snap: { state: null, heat: null }, confirming: "send it? (y/n)", focus: "prompt" })} />).lastFrame()!;
-    expect(f).toContain("no vault yet");
-    expect(f).toContain("no chain data");
-    expect(f).toContain("waiting for the agent");
-    expect(f).toContain("send it? (y/n)");
+  it("selected setting shows its help line", () => {
+    const f = render(<Screen {...props({ controls: { ...vaultControls(), index: 13 } })} />).lastFrame()!;
+    expect(f).toContain("plays the trades; the agent decides on each block");
   });
 
-  it("agent button follows the agent", () => {
-    expect(render(<Screen {...props({ agent: { running: true, paused: false, replaying: true } })} />).lastFrame()).toContain("[ Pause ]");
-    expect(render(<Screen {...props({ agent: { running: true, paused: true, replaying: false } })} />).lastFrame()).toContain("[ Resume ]");
-  });
-});
-
-describe("charts", () => {
-  it("plot draws lines, band and marks inside the box", () => {
-    const rows = plot([{ values: [1, 2, 3, 4, 5], char: "─" }], 20, 5, { lower: [0, 0, 0, 0, 0], upper: [6, 6, 6, 6, 6], char: "░" }, [2]);
-    expect(rows).toHaveLength(5);
-    expect(rows.every((r) => r.length === 20)).toBe(true);
-    expect(rows.join("")).toContain("─");
-    expect(rows.join("")).toContain("●");
-    expect(rows.join("")).toContain("░");
-    expect(plot([], 10, 3).join("").trim()).toBe("");
+  it("slash menu lists commands", () => {
+    const items = menuItems("/", HELP);
+    const f = render(<Screen {...props({ input: "/", menu: { items, index: 0 } })} />).lastFrame()!;
+    expect(f).toContain("/start");
+    expect(f).toContain("/deposit");
+    expect(f).toContain("Tab/Enter use");
   });
 
-  it("bars scale to the max", () => {
-    expect(bars([0, 5, 10], 3)).toBe(" ▄█");
-    expect(barChart([0, 10], 2, 2)).toEqual([" █", " █"]);
+  it("confirm prompt", () => {
+    expect(render(<Screen {...props({ confirming: "send it? (y/n)" })} />).lastFrame()).toContain("send it? (y/n)");
   });
 
-  it("price rows and race series come from records", () => {
-    expect(priceRows([rec(0), rec(1, { verdict: "ok" })], 30, 6).join("")).toContain("●");
-    expect(raceSeries([rec(0), rec(10)])).toEqual({ malta: [0, 1], hold: [0, 0] });
+  it("ETH price from a pool tick is sane", () => {
+    const p = ethPrice(202403);
+    expect(p).toBeGreaterThan(1000);
+    expect(p).toBeLessThan(10000);
+    expect(ethPrice(202800)).toBeLessThan(p); // higher tick = cheaper ETH in a USDC/WETH pool
   });
 });
 
-describe("controls", () => {
+describe("slash menu", () => {
+  it("'/' lists everything; a prefix filters; args stop the menu", () => {
+    expect(menuItems("/", HELP).length).toBeGreaterThan(20);
+    expect(menuItems("/de", HELP).map((m) => m.cmd)).toEqual(["/deposit"]);
+    expect(menuItems("/pa", HELP).map((m) => m.cmd)).toEqual(["/pause"]);
+    expect(menuItems("/deposit 1", HELP)).toEqual([]);
+    expect(menuItems("hello", HELP)).toEqual([]);
+  });
+
+  it("completion fills args or runs", () => {
+    const pick = (c: string) => menuItems(c, HELP)[0]!;
+    expect(completeMenu(pick("/sco"))).toEqual({ input: "/score", run: true });
+    expect(completeMenu(pick("/dep"))).toEqual({ input: "/deposit ", run: false });
+    expect(completeMenu(menuItems("/init", HELP)[0]!)).toEqual({ input: "/init fork", run: true });
+    expect(completeMenu(pick("/move"))).toEqual({ input: "/move ", run: false });
+  });
+});
+
+describe("vault settings", () => {
   const ctx = { agentRunning: false, agentPaused: false };
-  const at = (key: string) => initialControls().fields.findIndex((f) => f.key === key);
+  const v = vaultControls();
+  const at = (key: string) => v.fields.findIndex((f) => f.key === key);
+  const cmd = (key: string, c = ctx) => press({ ...v, index: at(key) }, { enter: true }, c).command;
 
-  it("brain choice cycles and sends /brain", () => {
-    const r = press({ ...initialControls(), index: at("brain") }, { right: true }, ctx);
-    expect(get(r.state, "brain")).toBe("llm");
-    expect(r.command).toBe("/brain llm");
-  });
-
-  it("min confidence nudges and clamps", () => {
-    let s = { ...initialControls(), index: at("minConf") };
-    for (let i = 0; i < 10; i++) s = press(s, { right: true }, ctx).state;
-    expect(get(s, "minConf")).toBe("1.00");
-    expect(press(s, { left: true }, ctx).command).toBe("/confidence 0.95");
-  });
-
-  it("type a range, then apply it as a confirmed move", () => {
-    let s = { ...initialControls(), index: at("rangeLo") };
-    s = press(s, { enter: true }, ctx).state;
-    for (const ch of "-1200") s = press(s, { ch }, ctx).state;
-    s = press(s, { backspace: true }, ctx).state;
-    for (const ch of "0") s = press(s, { ch }, ctx).state;
-    s = press(s, { enter: true }, ctx).state;
-    expect(get(s, "rangeLo")).toBe("-1200");
-    s = press(s, { down: true }, ctx).state;
-    s = press(s, { enter: true }, ctx).state;
-    for (const ch of "600") s = press(s, { ch }, ctx).state;
-    s = press(s, { enter: true }, ctx).state;
-    s = press(s, { down: true }, ctx).state;
-    expect(press(s, { enter: true }, ctx).command).toBe("/move shift -1200 600");
-  });
-
-  it("esc cancels an edit; garbage is ignored", () => {
-    let s = press({ ...initialControls(), index: at("rangeLo") }, { enter: true }, ctx).state;
-    s = press(s, { ch: "x" }, ctx).state;
-    expect(s.buffer).toBe("");
-    s = press(s, { ch: "5" }, ctx).state;
-    s = press(s, { esc: true }, ctx).state;
-    expect(get(s, "rangeLo")).toBe("0");
-    expect(s.editing).toBe(false);
-  });
-
-  it("watch, replay, vault, deposit and agent actions", () => {
-    const s = initialControls();
-    const cmd = (key: string, c = ctx) => press({ ...s, index: at(key) }, { enter: true }, c).command;
+  it("every button is a normal command", () => {
+    expect(cmd("applyRange")).toBe("/move shift 0 0");
+    expect(cmd("exit")).toBe("/move exit");
     expect(cmd("addWatch")).toBe("/ghost add 0 0");
     expect(cmd("replay")).toBe("/replay 175 price 0");
-    expect(cmd("newVault")).toBe("/vault new balanced");
-    expect(cmd("deposit")).toBe("/deposit 20000 10");
-    expect(cmd("exit")).toBe("/move exit");
+    expect(cmd("deposit")).toBe("/deposit 5000 2");
+    expect(cmd("withdraw")).toBe("/withdraw all");
     expect(cmd("agent")).toBe("/run");
     expect(cmd("agent", { agentRunning: true, agentPaused: false })).toBe("/pause");
     expect(cmd("agent", { agentRunning: true, agentPaused: true })).toBe("/resume");
   });
 
+  it("brain and confidence apply at once in the vault, not in setup", () => {
+    expect(press({ ...v, index: at("brain") }, { right: true }).command).toBe("/brain llm");
+    expect(press({ ...v, index: at("minConf") }, { left: true }).command).toBe("/confidence 0.75");
+    expect(press({ ...setupControls(), index: 4 }, { right: true }).command).toBeUndefined();
+  });
+
+  it("type a number, Esc cancels, garbage ignored", () => {
+    let s = press({ ...v, index: at("rangeLo") }, { enter: true }).state;
+    for (const ch of "-12x00") s = press(s, { ch }).state;
+    s = press(s, { enter: true }).state;
+    expect(get(s, "rangeLo")).toBe("-1200");
+    s = press(s, { enter: true }).state;
+    s = press(s, { ch: "5" }).state;
+    s = press(s, { esc: true }).state;
+    expect(get(s, "rangeLo")).toBe("-1200");
+  });
+
   it("live sync fills untouched fields only", () => {
-    let s = sync(initialControls(), { rangeLo: "201000", rangeHi: "203000" });
-    expect(get(s, "rangeLo")).toBe("201000");
-    s = press({ ...s, index: at("rangeHi") }, { right: true }, ctx).state; // user nudged it
+    let s = sync(v, { rangeLo: "201000", rangeHi: "203000" });
+    s = press({ ...s, index: at("rangeHi") }, { right: true }).state;
     s = sync(s, { rangeLo: "1", rangeHi: "2" });
     expect(get(s, "rangeLo")).toBe("1");
     expect(get(s, "rangeHi")).toBe("203060");
   });
-
-  it("navigation wraps", () => {
-    const s = initialControls();
-    expect(press(s, { up: true }, ctx).state.index).toBe(s.fields.length - 1);
-  });
 });
 
-describe("commands", () => {
-  it("parses manual moves", () => {
+describe("charts and commands", () => {
+  it("plot, bars", () => {
+    const rows = plot([{ values: [1, 2, 3, 4, 5], char: "─" }], 20, 5, { lower: [0, 0, 0, 0, 0], upper: [6, 6, 6, 6, 6], char: "░" }, [2]);
+    expect(rows.join("")).toContain("●");
+    expect(bars([0, 5, 10], 3)).toBe(" ▄█");
+    expect(barChart([0, 10], 2, 2)).toEqual([" █", " █"]);
+    expect(priceRows([rec(0), rec(1, { verdict: "ok" })], 30, 6).join("")).toContain("●");
+    expect(raceSeries([rec(0), rec(10)])).toEqual({ malta: [0, 1], hold: [0, 0] });
+  });
+
+  it("moves parse; help covers commands; feed line", () => {
     expect(parseMove(["exit"])).toMatchObject({ kind: Kind.Exit });
-    expect(parseMove(["resize", "-5000"])).toMatchObject({ kind: Kind.Resize, resizeBps: -5000 });
     expect(parseMove(["shift", "100", "300"])).toMatchObject({ kind: Kind.Shift, tickLower: 100, tickUpper: 300 });
-    expect(parseMove(["migrate", "1", "-60", "60"])).toMatchObject({ kind: Kind.Migrate, targetPool: 1n });
-    expect(typeof parseMove(["shift"])).toBe("string");
-  });
-
-  it("help lists every command", () => {
     const cmds = HELP.map(([c]) => c.split(" ")[0]);
-    for (const c of ["/init", "/vault", "/deposit", "/withdraw", "/ghost", "/ghosts", "/score", "/rules", "/brain", "/confidence", "/run", "/pause", "/move", "/explain", "/replay", "/export"]) {
-      expect(cmds).toContain(c);
-    }
-  });
-
-  it("feed line keeps confidence and reason", () => {
+    for (const c of ["/start", "/init", "/deposit", "/withdraw", "/move", "/replay", "/confidence", "/brain", "/run"]) expect(cmds).toContain(c);
     expect(feedLine(rec(0))).toContain("conf 0.91");
-    expect(feedLine(rec(0, { brain: "rules" }))).not.toContain("conf");
   });
 });

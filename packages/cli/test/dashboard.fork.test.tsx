@@ -6,19 +6,18 @@ import { render } from "ink-testing-library";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Screen } from "../src/App.js";
 import { run, Session, type Output } from "../src/index.js";
-import { get, initialControls, press, sync, type ControlsState, type Key } from "../src/controls.js";
+import { get, press, setupControls, sync, vaultControls, type ControlsState, type Key } from "../src/controls.js";
 
 /**
- * The dashboard on a mainnet fork, driven only through the Controls panel keys (no typed commands
- * except /init fork). Every action goes through the same commands and confirmations as typing.
+ * The simple flow on a mainnet fork, using only the settings keys:
+ * setup screen -> Start (fork + vault + deposit) -> change this vault's settings.
  */
-describe.skipIf(!process.env.MALTA_FORK_TESTS)("dashboard controls on mainnet fork", () => {
+describe.skipIf(!process.env.MALTA_FORK_TESTS)("simple CLI flow on mainnet fork", () => {
   let s: Session;
-  let c: ControlsState = initialControls();
+  let c: ControlsState = setupControls();
   const ctx = () => ({ agentRunning: !!s.stopLoop, agentPaused: !!s.agent?.paused });
   const at = (key: string) => c.fields.findIndex((f) => f.key === key);
 
-  /** Selects a field, applies keys, runs the command the panel produced (answering y when asked). */
   async function use(key: string, keys: Key[], answerYes = true): Promise<Output | null> {
     c = { ...c, index: at(key) };
     let cmd: string | undefined;
@@ -34,94 +33,86 @@ describe.skipIf(!process.env.MALTA_FORK_TESTS)("dashboard controls on mainnet fo
   }
   const typeNumber = (n: number): Key[] => [{ enter: true }, ...String(n).split("").map((ch) => ({ ch })), { enter: true }];
 
-  beforeAll(async () => {
-    s = new Session({ home: mkdtempSync(join(tmpdir(), "malta-dash-")), feedPort: null, chat: (async () => '{"choice":"A","confidence":95}') as never });
-    await run(s, "/init fork");
-  }, 600_000);
+  beforeAll(() => {
+    s = new Session({ home: mkdtempSync(join(tmpdir(), "malta-simple-")), feedPort: null, chat: (async () => '{"choice":"A","confidence":95}') as never });
+  });
 
   afterAll(async () => {
     await s?.close();
   });
 
-  it("open a vault with a chosen preset and deposit chosen amounts", async () => {
-    await use("preset", [{ right: true }]); // balanced -> aggressive
-    expect(get(c, "preset")).toBe("aggressive");
-    const v = await use("newVault", [{ enter: true }]);
-    expect(v!.lines.join(" ")).toMatch(/\(aggressive\)/);
-    await use("usdc", typeNumber(5000));
-    await use("weth", typeNumber(2));
-    const d = await use("deposit", [{ enter: true }]);
-    expect(d!.lines[0]).toMatch(/shares minted/);
+  it("setup: pick rules, range %, money, brain; one Start does everything", async () => {
+    await use("preset", [{ right: true }]); // aggressive
+    await use("widthPct", typeNumber(5));
+    await use("usdc", typeNumber(8000));
+    await use("weth", typeNumber(3));
+    await use("brain", [{ left: true }]); // fast -> rules
+    const o = await use("start", [{ enter: true }]);
+    const text = o!.lines.join("\n");
+    expect(text).toMatch(/mainnet fork at block 26519999/);
+    expect(text).toMatch(/\(aggressive\)/);
+    expect(text).toMatch(/shares minted/);
+    expect(text).toMatch(/brain: rules/);
+    expect(text).toMatch(/ready/);
+    const st = (await s.snapshot()).state!;
+    expect(st.position.upper - st.position.lower).toBeGreaterThanOrEqual(900); // ±5% ≈ ±488 ticks, aligned
+    expect(st.position.upper - st.position.lower).toBeLessThanOrEqual(2000); // inside aggressive max
+    const w = (await s.snapshot()).wallet!;
+    expect(w.shares).toBeGreaterThan(0n);
+    expect(w.myValue).toBeGreaterThan(0n);
   }, 600_000);
 
-  it("set my price range and move there (after y)", async () => {
+  it("vault: change my range (only after y), add a watch range, replay, withdraw", async () => {
+    c = vaultControls();
     const snap = await s.snapshot();
     c = sync(c, { rangeLo: String(snap.state!.position.lower), rangeHi: String(snap.state!.position.upper) });
-    const lo = snap.state!.position.lower + 120;
-    const hi = snap.state!.position.upper - 120;
+    const lo = snap.state!.position.lower + 60;
+    const hi = snap.state!.position.upper - 60;
     await use("rangeLo", typeNumber(lo));
     await use("rangeHi", typeNumber(hi));
-    // First answer "no": nothing moves.
-    c = { ...c, index: at("applyRange") };
-    const preview = await run(s, press(c, { enter: true }, ctx()).command!);
-    expect(preview.lines[0]).toMatch(/vault check: Ok/);
+    const no = await use("applyRange", [{ enter: true }], false);
+    expect(no!.lines[0]).toMatch(/vault check: Ok/);
     expect((await s.snapshot()).state!.position.lower).not.toBe(lo);
-    // Then "yes".
-    const moved = await use("applyRange", [{ enter: true }]);
-    expect(moved!.lines[0]).toMatch(/shift -> ok/);
-    const after = (await s.snapshot()).state!;
-    expect(after.position.lower).toBe(lo);
-    expect(after.position.upper).toBe(hi);
-  }, 300_000);
+    const yes = await use("applyRange", [{ enter: true }]);
+    expect(yes!.lines[0]).toMatch(/shift -> ok/);
+    expect((await s.snapshot()).state!.position.lower).toBe(lo);
 
-  it("tell the agent where to look, set brain and confidence", async () => {
-    const snap = await s.snapshot();
-    const w = snap.heat!.width;
-    const base = Math.floor(snap.state!.pool.spotTick / w) * w;
-    await use("watchLo", typeNumber(base - 3 * w));
-    await use("watchHi", typeNumber(base + 3 * w));
-    const g = await use("addWatch", [{ enter: true }]);
-    expect(g!.lines[0]).toMatch(/ghost #\d+ created/);
-    expect(s.ghosts.length).toBeGreaterThan(0);
+    const base = Math.floor(snap.state!.pool.spotTick / 100) * 100;
+    await use("watchLo", typeNumber(base - 300));
+    await use("watchHi", typeNumber(base + 300));
+    expect((await use("addWatch", [{ enter: true }]))!.lines[0]).toMatch(/ghost #\d+ created/);
+    expect(s.strategy!.brain).toBe("rules"); // the setup choice survives adding a watch range
 
-    const b = await use("brain", [{ left: true }]); // fast -> rules
-    expect(b!.lines[0]).toBe("brain: rules");
-    const conf = await use("minConf", [{ right: true }]);
-    expect(conf!.lines[0]).toMatch(/confidence >= 0\.85/);
-    expect(s.strategy!.fast.min_confidence).toBe(0.85);
-    expect(s.strategy!.ghosts.map(String)).toContain(String(s.ghosts.at(-1)));
-  }, 300_000);
+    await use("replayN", typeNumber(30));
+    expect((await use("replay", [{ enter: true }]))!.lines[0]).toBe("replayed 30 real swaps (price mode)");
 
-  it("pull a replay of real swaps, then the dashboard shows it all", async () => {
-    await use("replayN", typeNumber(40));
-    await use("replayMode", [{ right: true }]); // price -> amount
-    const r = await use("replay", [{ enter: true }]);
-    expect(r!.lines[0]).toBe("replayed 40 real swaps (amount mode)");
-
-    const records = s.log.tail(400);
-    const snap = await s.snapshot();
+    const view = await s.snapshot();
     const frame = render(
       <Screen
-        title="malta ── fork:mainnet"
-        records={records}
-        snap={snap}
+        title="malta ── mainnet fork"
+        records={s.log.tail(400)}
+        snap={view}
         controls={c}
-        focus="controls"
         agent={{ running: false, paused: false, replaying: false }}
-        output={r!.lines}
+        output={[]}
         input=""
+        menu={null}
         busy={false}
         confirming={null}
-        width={100}
+        width={150}
       />,
     ).lastFrame()!;
     writeFileSync(process.env.MALTA_DASHBOARD_TXT ?? join(s.home, "dashboard.txt"), frame);
-    expect(records.length).toBeGreaterThanOrEqual(40);
-    expect(frame).toMatch(/cooldown 1h · 6 moves\/day/);
-    expect(frame).toMatch(/range -?\d+\.\.-?\d+ (IN|OUT)/);
-    expect(frame).toContain("Malta ");
-    expect(frame).toContain("RULES");
-    expect(frame).toContain("█");
-    expect(frame).toMatch(/RULES +hold|rules:hold/);
+    expect(frame).toMatch(/\d[\d,]* USDC · \d[\d,.]* WETH/);
+    expect(frame).toMatch(/ETH \$[\d,]+ · my range/);
+    expect(frame).toContain("SETTINGS FOR THIS VAULT");
+
+    const before = (await s.snapshot()).wallet!;
+    const wd = await use("withdraw", [{ enter: true }]);
+    expect(wd!.lines[0]).toMatch(/withdrew/);
+    const after = (await s.snapshot()).wallet!;
+    expect(after.shares).toBe(0n);
+    expect(after.usdc).toBeGreaterThan(before.usdc);
+    expect(get(c, "rangeLo")).toBe(String(lo));
   }, 600_000);
 });

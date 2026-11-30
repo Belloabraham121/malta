@@ -16,6 +16,7 @@ export interface Output {
 const out = (lines: string[] | string, data?: unknown): Output => ({ lines: Array.isArray(lines) ? lines : [lines], data });
 
 export const HELP: [string, string][] = [
+  ["/start <preset> <range%> <usdc> <weth> <brain> <conf>", "fork + vault + deposit in one go (the Start button)"],
   ["/init fork", "start a local mainnet fork with Malta deployed"],
   ["/init rpc [url]", "use .malta/deployment.json on an RPC (keys from .env)"],
   ["/vault new <preset> [halfWidth]", "open a vault (safe | balanced | aggressive)"],
@@ -49,6 +50,8 @@ export async function run(s: Session, input: string): Promise<Output> {
       return out(HELP.map(([c, d]) => `${c.padEnd(46)} ${d}`));
     case "/init":
       return init(s, args);
+    case "/start":
+      return start(s, args);
     case "/vault":
       return vault(s, args);
     case "/deposit":
@@ -159,7 +162,10 @@ async function vault(s: Session, args: string[]): Promise<Output> {
     await manager.qualify(me, [g]);
     lines.push("fork: fast-forwarded 3 days, qualified on shadow score");
   }
-  const half = Number(args[2] ?? Math.max(rules.minWidth, Math.min(rules.maxWidth, 2400)) / 2);
+  // Half width in ticks, kept inside what the rules allow (and a multiple of 60 after aligning).
+  const wanted = Number(args[2] ?? Math.max(rules.minWidth, Math.min(rules.maxWidth, 2400)) / 2);
+  const half = Math.max(Math.ceil(rules.minWidth / 2 / 60) * 60, Math.min(Math.floor(rules.maxWidth / 2 / 60) * 60, wanted));
+  if (half !== wanted) lines.push(`range set to ±${half} ticks (the ${preset} rules allow ${rules.minWidth}..${rules.maxWidth} ticks wide)`);
   const lower = alignDown(center - half, 60);
   const upper = alignDown(center + half, 60);
   s.vault = await manager.openVault({
@@ -193,8 +199,37 @@ async function withdraw(s: Session, args: string[]): Promise<Output> {
   const mine = await manager.shares(v, manager.wallet!.account.address);
   const shares = !args[0] || args[0] === "all" ? mine : BigInt(args[0]);
   if (shares === 0n) return out("no shares to withdraw");
-  const tx = await manager.withdraw(v, shares);
-  return out(`withdrew ${shares} shares (tx ${tx.slice(0, 10)}…)`, { tx });
+  return {
+    lines: [`withdraw ${shares === mine ? "all your" : String(shares)} shares from the vault?`],
+    confirm: {
+      prompt: "withdraw? (y/n)",
+      run: async () => {
+        const tx = await manager.withdraw(v, shares);
+        return out(`withdrew ${shares} shares (tx ${tx.slice(0, 10)}…)`, { tx });
+      },
+    },
+  };
+}
+
+/**
+ * Setup in one go (the setup screen's Start button): fork, vault with the chosen rules and a range
+ * of ±pct around today's price, deposit, brain and confidence.
+ * usage: /start <preset> <rangePct> <usdc> <weth> <brain> <minConfidence>
+ */
+async function start(s: Session, args: string[]): Promise<Output> {
+  const [preset = "balanced", pctRaw = "10", usdc = "20000", weth = "10", brainName = "fast", conf = "0.8"] = args;
+  const lines: string[] = [];
+  if (!s.world && !s.deployment) lines.push(...(await init(s, ["fork"])).lines.slice(0, 1));
+  const pct = Math.max(1, Math.min(50, Number(pctRaw)));
+  const halfTicks = Math.round(Math.log(1 + pct / 100) / Math.log(1.0001));
+  const v = await vault(s, ["new", preset, String(halfTicks)]);
+  lines.push(...v.lines.filter((l) => !l.startsWith("next:")));
+  lines.push(...(await deposit(s, [usdc, weth])).lines);
+  lines.push(...(await brain(s, [brainName])).lines);
+  const c = await run(s, `/confidence ${conf}`);
+  lines.push(...c.lines);
+  lines.push("ready. Auto-pilot is off: press Start under Agent, or Play real swaps.");
+  return out(lines, v.data);
 }
 
 async function ghostAdd(s: Session, args: string[]): Promise<Output> {
@@ -202,7 +237,8 @@ async function ghostAdd(s: Session, args: string[]): Promise<Output> {
   const { manager, d } = s.requireReady();
   const g = await manager.createGhost(d.pools[0]!, Number(args[1]), Number(args[2]), BigInt(args[3] ?? 10n ** 15n));
   s.ghosts.push(g);
-  s.strategy = null;
+  // Keep the user's brain and confidence: only add the ghost and rebuild the agent around it.
+  if (s.strategy) s.strategy.ghosts = s.ghosts.map((x) => x.toString());
   s.agent = null;
   return out(`ghost #${g} created`, { id: g.toString() });
 }
