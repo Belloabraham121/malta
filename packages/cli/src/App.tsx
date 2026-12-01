@@ -16,6 +16,7 @@ import {
   type ControlsState,
   type MenuItem,
 } from "./controls.js";
+import { rpcProblem } from "@malta/sim";
 import type { Session, Snapshot, Wallet } from "./session.js";
 
 const BRAIN_COLOR: Record<string, string> = { rules: "yellow", fast: "cyan", llm: "magenta", manual: "white" };
@@ -407,7 +408,8 @@ export function App({ session }: { session: Session }) {
         }
       }
     } catch (e) {
-      say([`error: ${(e as Error).message.split("\n")[0]}`]);
+      const msg = (e as Error).message;
+      say([`error: ${rpcProblem(msg) ?? msg.split("\n")[0]}`]);
     } finally {
       if (!background) setBusy(false);
       setRecords(session.log.tail(400));

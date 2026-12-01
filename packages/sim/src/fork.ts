@@ -40,12 +40,31 @@ export interface Fork {
 }
 
 /** Starts `anvil` forked from mainnet at `forkBlock` (default: the fixture's fork block). Bound to 127.0.0.1. */
-export async function startFork(opts: { port?: number; forkBlock?: number } = {}): Promise<Fork> {
+export async function startFork(opts: { port?: number; forkBlock?: number; rpc?: string } = {}): Promise<Fork> {
   const port = opts.port ?? 8545 + Math.floor(Math.random() * 1000) + 100;
   const forkBlock = opts.forkBlock ?? fixtureForkBlock();
   const proc: ChildProcess = spawn(
     "anvil",
-    ["--fork-url", mainnetRpc(), "--fork-block-number", String(forkBlock), "--port", String(port), "--host", "127.0.0.1"],
+    [
+      "--fork-url",
+      opts.rpc ?? mainnetRpc(),
+      "--fork-block-number",
+      String(forkBlock),
+      "--port",
+      String(port),
+      "--host",
+      "127.0.0.1",
+      // Free public RPCs rate-limit: retry 429s with backoff instead of failing the call.
+      "--retries",
+      "8",
+      // Pace requests so the free RPC is less likely to rate-limit at all.
+      "--compute-units-per-second",
+      "100",
+      "--fork-retry-backoff",
+      "1000",
+      "--timeout",
+      "45000",
+    ],
     { stdio: ["ignore", "pipe", "pipe"] },
   );
   // Keep anvil's last output so a failed start says why (bad RPC, port in use, …).
@@ -78,11 +97,37 @@ export async function startFork(opts: { port?: number; forkBlock?: number } = {}
     url,
     port,
     forkBlock,
+    // SIGINT lets anvil save its RPC cache (~/.foundry/cache/rpc), so the next start needs far fewer
+    // calls to the mainnet RPC.
     stop: async () => {
-      proc.kill("SIGTERM");
-      await sleep(100);
+      if (proc.exitCode !== null) return;
+      const exited = new Promise<void>((r) => proc.once("exit", () => r()));
+      proc.kill("SIGINT");
+      await Promise.race([exited, sleep(5000)]);
+      if (proc.exitCode === null) proc.kill("SIGKILL");
     },
   };
+}
+
+/**
+ * Plain-words version of an error that came from the upstream RPC through the fork, or null when the
+ * error is not about the RPC.
+ */
+export function rpcProblem(message: string): string | null {
+  // A fork read that fails upstream shows up as a revert with an empty reason.
+  if (
+    /429|rate limit|too many requests|upgrade to paid|failed to get (account|storage)|max retries exceeded/i.test(message) ||
+    /reverted with the following reason:\s*(\n|$)/i.test(message)
+  ) {
+    return "The free mainnet RPC is rate-limiting this fork. Wait a minute and press Start again, or put your own RPC in .env: MAINNET_RPC=https://eth-mainnet.g.alchemy.com/v2/<key>";
+  }
+  if (/missing trie node|header not found|state.*not available|archive/i.test(message)) {
+    return "Your RPC cannot serve old blocks. Malta forks block 26,519,999, so MAINNET_RPC in .env must be an archive RPC (Alchemy, Infura and drpc are).";
+  }
+  if (/ECONNREFUSED|fetch failed|ENOTFOUND|timed out|took too long|cf-error|cloudflare|<html|<!--|5\d\d |anvil exited|did not start/i.test(message)) {
+    return "The fork could not reach the mainnet RPC (network or RPC down). Check your internet, or set MAINNET_RPC in .env.";
+  }
+  return null;
 }
 
 /** Turns anvil's output into one plain line. */
