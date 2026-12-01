@@ -17,8 +17,25 @@ export function loadEnv(): void {
 }
 
 export function mainnetRpc(): string {
+  return mainnetRpcs()[0]!;
+}
+
+/**
+ * Free RPCs that serve old-block state without a key (checked May 2026). The fork tries them in
+ * order when one rate-limits. MAINNET_RPC in .env, if set, is tried first.
+ */
+export const FREE_ARCHIVE_RPCS = [
+  "https://eth.drpc.org",
+  "https://eth.merkle.io",
+  "https://eth-mainnet.public.blastapi.io",
+  "https://mainnet.gateway.tenderly.co",
+  "https://rpc.flashbots.net",
+];
+
+export function mainnetRpcs(): string[] {
   loadEnv();
-  return process.env.MAINNET_RPC || "https://eth.drpc.org";
+  const own = process.env.MAINNET_RPC;
+  return own ? [own, ...FREE_ARCHIVE_RPCS.filter((u) => u !== own)] : [...FREE_ARCHIVE_RPCS];
 }
 
 /**

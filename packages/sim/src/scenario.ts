@@ -1,8 +1,18 @@
 import { Malta, alignDown, poolId, rulePreset, type Deployment, type Rules } from "@malta/sdk";
 import type { Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { ANVIL_KEYS } from "./env.js";
-import { addLiquidity, advance, deployMalta, deployRouters, fund, startFork, type Fork, type Routers } from "./fork.js";
+import { ANVIL_KEYS, mainnetRpcs } from "./env.js";
+import {
+  addLiquidity,
+  advance,
+  deployMalta,
+  deployRouters,
+  fund,
+  rpcProblem,
+  startFork,
+  type Fork,
+  type Routers,
+} from "./fork.js";
 import { loadFixture, type Fixture } from "./replay.js";
 
 export interface World {
@@ -24,7 +34,24 @@ export interface World {
  */
 export async function buildWorld(opts: { port?: number } = {}): Promise<World> {
   const fx = loadFixture();
-  const fork = await startFork({ port: opts.port, forkBlock: fx.forkBlock });
+  // If an RPC rate-limits or fails, try the next one instead of giving up.
+  const rpcs = mainnetRpcs();
+  let last: unknown;
+  for (const rpc of rpcs) {
+    let fork: Fork | undefined;
+    try {
+      fork = await startFork({ port: opts.port, forkBlock: fx.forkBlock, rpc });
+      return await setUpWorld(fork, fx);
+    } catch (e) {
+      await fork?.stop(); // never leave a half-built fork running
+      last = e;
+      if (!rpcProblem((e as Error).message)) throw e; // a real bug, not the RPC
+    }
+  }
+  throw last;
+}
+
+async function setUpWorld(fork: Fork, fx: Fixture): Promise<World> {
   const d = await deployMalta(fork.url);
   for (const k of ANVIL_KEYS.slice(0, 4)) await fund(fork.url, privateKeyToAccount(k).address, 10n ** 13n, 10n ** 22n);
   const routers = await deployRouters(fork.url, [ANVIL_KEYS[0]]);

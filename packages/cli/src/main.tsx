@@ -2,6 +2,7 @@
 import React from "react";
 import { render } from "ink";
 import { App } from "./App.js";
+import { rpcProblem } from "@malta/sim";
 import { run } from "./commands.js";
 import { Session } from "./session.js";
 
@@ -37,7 +38,8 @@ async function main() {
     }
     print(json, r);
   } catch (e) {
-    print(json, { error: (e as Error).message.split("\n")[0] });
+    const msg = (e as Error).message;
+    print(json, { error: rpcProblem(msg) ?? msg.split("\n")[0] });
     process.exitCode = 1;
   } finally {
     if (args[0] !== "init") await session.close();
